@@ -166,7 +166,8 @@ export default function AdminStockManagement() {
             seller: sellerName,
             sellerId: sellerId,
             image: product.mainImage || product.galleryImages?.[0] || "",
-            variation: `${variation.name || 'Variant'}: ${variation.value || variation.title || 'Standard'}`,
+            // Same label as the seller product list
+            variation: variation.title || variation.value || variation.name || "Default",
             stock:
               variation.stock !== undefined
                 ? variation.stock
@@ -184,7 +185,7 @@ export default function AdminStockManagement() {
           seller: sellerName,
           sellerId: sellerId,
           image: product.mainImage || product.galleryImages?.[0] || "",
-          variation: "Standard",
+          variation: "Default",
           stock: product.stock || 0,
           status: product.publish ? "Published" : "Unpublished",
           category: categoryName,
