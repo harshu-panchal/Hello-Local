@@ -56,7 +56,7 @@ export const ADLOGGS_WEBHOOK_TOKEN_MIN_LENGTH = 32;
  * APPROVED initial pickup window (business decision). Used when
  * ADLOGGS_PICKUP_WINDOW_MINUTES is not set.
  */
-export const ADLOGGS_APPROVED_PICKUP_WINDOW_MINUTES = 30;
+export const ADLOGGS_APPROVED_PICKUP_WINDOW_MINUTES = 60; // raised from 30 (owner decision, Dec 2026): it is only a deadline, a longer window reduces auto-cancellations
 /**
  * Provider-contract gate for `pickup_date_time`. CONFIRMED: the API doc defines
  * it as "the time before which the pickup should be collected" (a deadline),

@@ -1084,11 +1084,12 @@ test("verification record: unverified items stay visible as warnings", () => {
 });
 
 // --- Approved business decisions (final policy update) ---
-test("pickup window: deadline semantics confirmed; 30 minutes; the gate mechanism stays wired", async () => {
-  assert.equal(ADLOGGS_APPROVED_PICKUP_WINDOW_MINUTES, 30);
+test("pickup window: deadline semantics confirmed; 60 minutes by default; the gate mechanism stays wired", async () => {
+  assert.equal(ADLOGGS_APPROVED_PICKUP_WINDOW_MINUTES, 60);
   assert.equal(ADLOGGS_PICKUP_SEMANTICS_CONFIRMED, true, "doc: 'time before which the pickup should be collected'; confirmed on call");
   const { ADLOGGS_PICKUP_WINDOW_MINUTES: _window, ...withoutWindow } = DEV_ENV;
-  assert.equal(loadAdloggsConfig(withoutWindow as NodeJS.ProcessEnv).pickupWindowMinutes, 30);
+  assert.equal(loadAdloggsConfig(withoutWindow as NodeJS.ProcessEnv).pickupWindowMinutes, 60, "unset means the built-in 60");
+  assert.equal(loadAdloggsConfig({ ...DEV_ENV, ADLOGGS_PICKUP_WINDOW_MINUTES: "45" }).pickupWindowMinutes, 45, "an explicit value always wins");
   assert.equal(adloggsCapabilities(loadAdloggsConfig(DEV_ENV)).blockers.some(b => /pickup_date_time semantics/.test(b)), false);
   assert.equal(new AdloggsClient({ env: DEV_ENV }).bookingSubmissionAllowed(), true);
   // Flipping the constant back to false still blocks every real create request.
