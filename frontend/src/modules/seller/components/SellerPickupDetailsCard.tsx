@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useJsApiLoader } from "@react-google-maps/api";
+import { GOOGLE_MAPS_PLACES_LIBRARIES, reverseGeocode } from "../../../utils/googleGeocode";
 import { getSellerProfile, updateSellerPickupProfile } from "../../../services/api/auth/sellerAuthService";
 import { useToast } from "../../../context/ToastContext";
 import { SellerCard } from "./common/SellerCard";
@@ -12,8 +14,30 @@ const inputClass = "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-x
  * Pickup details our external delivery partner needs to collect orders from
  * the store. Saved separately from the main settings form (no nested form).
  */
-export default function SellerPickupDetailsCard() {
+interface SellerPickupDetailsCardProps {
+  /** The store's map pin from the Map & Delivery Radius form (may be unsaved). */
+  storeLatitude?: string | number;
+  storeLongitude?: string | number;
+}
+
+const coordinate = (value: unknown) => {
+  const number = typeof value === "number" ? value : parseFloat(String(value ?? ""));
+  return Number.isFinite(number) && number !== 0 ? number : null;
+};
+
+export default function SellerPickupDetailsCard({ storeLatitude, storeLongitude }: SellerPickupDetailsCardProps = {}) {
   const { showToast } = useToast();
+  // Same loader options as the store map on this page, so the script is shared.
+  const { isLoaded: mapsReady } = useJsApiLoader({
+    id: "google-map-script",
+    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
+    libraries: GOOGLE_MAPS_PLACES_LIBRARIES,
+  });
+  const [filling, setFilling] = useState(false);
+  const [autoFilled, setAutoFilled] = useState(false);
+  const autoFillTried = useRef(false);
+  const lat = coordinate(storeLatitude);
+  const lng = coordinate(storeLongitude);
   const [pickupPincode, setPincode] = useState("");
   const [pickupState, setState] = useState("");
   const [adloggsOrderCategory, setCategory] = useState<string>("");
@@ -35,6 +59,34 @@ export default function SellerPickupDetailsCard() {
       .finally(() => active && setLoaded(true));
     return () => { active = false; };
   }, []);
+
+  /** Fills pincode and state from the store's map pin. `onlyEmpty` never overwrites what the seller typed. */
+  const fillFromStorePin = async (onlyEmpty: boolean) => {
+    if (lat === null || lng === null) return false;
+    setFilling(true);
+    try {
+      const found = await reverseGeocode(lat, lng);
+      if (!found || (!found.pincode && !found.state)) {
+        if (!onlyEmpty) showToast("Could not find the pincode for this map location. Please type it in.", "error");
+        return false;
+      }
+      const pincode = /^[1-9][0-9]{5}$/.test(found.pincode) ? found.pincode : "";
+      setPincode(previous => (onlyEmpty && previous ? previous : pincode || previous));
+      setState(previous => (onlyEmpty && previous.trim() ? previous : found.state || previous));
+      setAutoFilled(true);
+      return true;
+    } finally {
+      setFilling(false);
+    }
+  };
+
+  // First visit: if nothing is saved yet, suggest pincode and state from the store pin (not saved until "Save").
+  useEffect(() => {
+    if (!loaded || !mapsReady || autoFillTried.current || lat === null || lng === null) return;
+    autoFillTried.current = true;
+    if (!pickupPincode && !pickupState.trim()) void fillFromStorePin(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, mapsReady, lat, lng]);
 
   const pincodeValid = /^[1-9][0-9]{5}$/.test(pickupPincode);
   const canSave = pincodeValid && pickupState.trim().length > 0 && !!adloggsOrderCategory;
@@ -59,6 +111,21 @@ export default function SellerPickupDetailsCard() {
         <p className="text-xs text-slate-500">Loading…</p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">
+              {autoFilled
+                ? "Pincode and state were filled from your store's map pin. Please check them, then save."
+                : "Tip: fill pincode and state automatically from your store's map pin above."}
+            </p>
+            <button
+              type="button"
+              onClick={() => void fillFromStorePin(false)}
+              disabled={filling || !mapsReady || lat === null || lng === null}
+              className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-100 disabled:opacity-50"
+            >
+              {filling ? "Filling…" : "Fill from store map pin"}
+            </button>
+          </div>
           <SellerFormField label="Pickup pincode">
             <input className={inputClass} inputMode="numeric" maxLength={6} value={pickupPincode}
               onChange={e => setPincode(e.target.value.replace(/\D/g, ""))} aria-invalid={!!pickupPincode && !pincodeValid} />

@@ -6,12 +6,23 @@ import {
   updateAdminStoreSettings,
 } from "../../../services/api/admin/adminSettingsService";
 import SellerServiceMap from "../components/SellerServiceMap";
+import { useJsApiLoader } from "@react-google-maps/api";
+import { GOOGLE_MAPS_PLACES_LIBRARIES, reverseGeocode } from "../../../utils/googleGeocode";
 
 // Same rule the server applies to delivery-partner pickup pincodes.
 const PINCODE_PATTERN = /^[1-9][0-9]{5}$/;
+// The address the admin store was created with; treated as "not filled in yet".
+const PLACEHOLDER_ADDRESS = "Admin Store Headquarters";
 
 export default function AdminStoreSettings() {
   const { showToast } = useToast();
+  // Google Maps is only used here to look up the address for the coordinates.
+  const { isLoaded: mapsReady } = useJsApiLoader({
+    id: "google-map-script",
+    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
+    libraries: GOOGLE_MAPS_PLACES_LIBRARIES,
+  });
+  const [fillingAddress, setFillingAddress] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -126,6 +137,33 @@ export default function AdminStoreSettings() {
     }
   };
 
+  /**
+   * Fills address, city, pickup pincode and pickup state from coordinates.
+   * `onlyEmpty`: keep anything already typed (used after Detect GPS).
+   */
+  const fillAddressFromCoordinates = async (lat: number, lng: number, onlyEmpty: boolean) => {
+    if (!mapsReady) {
+      if (!onlyEmpty) showToast("Map service is still loading. Please try again in a moment.", "error");
+      return;
+    }
+    setFillingAddress(true);
+    try {
+      const found = await reverseGeocode(lat, lng);
+      if (!found) {
+        showToast("Could not find an address for these coordinates. Please type it in.", "error");
+        return;
+      }
+      const keep = (current: string) => onlyEmpty && !!current.trim();
+      setAddress(current => (keep(current) && current.trim() !== PLACEHOLDER_ADDRESS ? current : found.formattedAddress || current));
+      setCity(current => (keep(current) ? current : found.city || current));
+      setPickupState(current => (keep(current) ? current : found.state || current));
+      setPickupPincode(current => (keep(current) ? current : PINCODE_PATTERN.test(found.pincode) ? found.pincode : current));
+      showToast("Address filled from the map location. Please check it, then save.", "success");
+    } finally {
+      setFillingAddress(false);
+    }
+  };
+
   const handleDetectGPS = () => {
     if (!navigator.geolocation) {
       showToast("Geolocation is not supported by your browser", "error");
@@ -139,6 +177,11 @@ export default function AdminStoreSettings() {
         setLongitude(parseFloat(pos.coords.longitude.toFixed(6)));
         setDetectingLocation(false);
         showToast("Location updated from your current GPS position!", "success");
+        void fillAddressFromCoordinates(
+          parseFloat(pos.coords.latitude.toFixed(6)),
+          parseFloat(pos.coords.longitude.toFixed(6)),
+          true
+        );
       },
       (err) => {
         console.error("Geolocation error:", err);
@@ -560,6 +603,15 @@ export default function AdminStoreSettings() {
                     />
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => void fillAddressFromCoordinates(latitude, longitude, false)}
+                  disabled={fillingAddress || !mapsReady || !latitude || !longitude}
+                  className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors disabled:opacity-50"
+                >
+                  {fillingAddress ? "Filling address…" : "Fill address, city, pincode & state from these coordinates"}
+                </button>
 
                 {/* Service Radius Slider */}
                 <div>

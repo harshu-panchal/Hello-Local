@@ -1,11 +1,14 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
 import { GoogleMap, useJsApiLoader } from '@react-google-maps/api';
+import { APPROXIMATE_ACCURACY_METERS, getDevicePosition, reverseGeocode } from '../utils/googleGeocode';
 
 interface GoogleMapsLocationPickerProps {
     initialLat: number;
     initialLng: number;
     onLocationSelect: (lat: number, lng: number, address?: { street?: string, city?: string, state?: string, pincode?: string, landmark?: string }) => void;
     height?: string;
+    /** Shows a "Use my current location" button on the map (default on). */
+    showCurrentLocationButton?: boolean;
 }
 
 const mapContainerStyle = {
@@ -17,12 +20,15 @@ export default function GoogleMapsLocationPicker({
     initialLat,
     initialLng,
     onLocationSelect,
-    height = '200px'
+    height = '200px',
+    showCurrentLocationButton = true
 }: GoogleMapsLocationPickerProps) {
     const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
     const mapRef = useRef<google.maps.Map | null>(null);
     const [center, setCenter] = useState({ lat: initialLat, lng: initialLng });
     const isDragging = useRef(false);
+    const [locating, setLocating] = useState(false);
+    const [locateMessage, setLocateMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
     const { isLoaded, loadError } = useJsApiLoader({
         id: 'google-map-script',
@@ -54,12 +60,31 @@ export default function GoogleMapsLocationPicker({
 
     const handleDragStart = useCallback(() => {
         isDragging.current = true;
+        setLocateMessage(null);
     }, []);
 
     const handleDragEnd = useCallback(() => {
         isDragging.current = false;
         // Logic moved to handleIdle to prevent race conditions and double updates
     }, []);
+
+    /** Saves the point and fills the address from it (Google reverse geocoding). */
+    const reportLocation = useCallback((lat: number, lng: number) => {
+        setCenter({ lat, lng });
+        void reverseGeocode(lat, lng).then(found => {
+            if (found) {
+                onLocationSelect(lat, lng, {
+                    street: found.street,
+                    city: found.city,
+                    state: found.state,
+                    pincode: found.pincode,
+                    landmark: found.landmark
+                });
+            } else {
+                onLocationSelect(lat, lng);
+            }
+        });
+    }, [onLocationSelect]);
 
     const handleIdle = useCallback(() => {
         // Capture location when map becomes idle (after drag or animation)
@@ -73,58 +98,36 @@ export default function GoogleMapsLocationPicker({
                 if (Math.abs(lat - center.lat) > 0.00001 || Math.abs(lng - center.lng) > 0.00001) {
                     setCenter({ lat, lng });
 
-                    // Reverse Geocoding
-                    const geocoder = new google.maps.Geocoder();
-                    geocoder.geocode({ location: { lat, lng } }, (results, status) => {
-                        if (status === 'OK' && results && results[0]) {
-                            const addressComponents = results[0].address_components;
-                            let street = '';
-                            let city = '';
-                            let state = '';
-                            let pincode = '';
-                            let landmark = '';
-
-                            // Parse address components
-                            addressComponents.forEach(component => {
-                                const types = component.types;
-                                if (types.includes('street_number')) {
-                                    street = component.long_name + ' ' + street;
-                                }
-                                if (types.includes('route')) {
-                                    street += component.long_name;
-                                }
-                                if (types.includes('locality')) {
-                                    city = component.long_name;
-                                }
-                                if (types.includes('administrative_area_level_1')) {
-                                    state = component.long_name;
-                                }
-                                if (types.includes('postal_code')) {
-                                    pincode = component.long_name;
-                                }
-                                // Landmarks
-                                if (types.includes('point_of_interest') || types.includes('establishment') || types.includes('premise')) {
-                                    landmark = component.long_name;
-                                } else if (!landmark && (types.includes('sublocality') || types.includes('sublocality_level_1'))) {
-                                    landmark = component.long_name;
-                                }
-                            });
-
-                            onLocationSelect(lat, lng, {
-                                street: street.trim(),
-                                city,
-                                state,
-                                pincode,
-                                landmark
-                            });
-                        } else {
-                            onLocationSelect(lat, lng);
-                        }
-                    });
+                    reportLocation(lat, lng);
                 }
             }
         }
-    }, [center.lat, center.lng, onLocationSelect]);
+    }, [center.lat, center.lng, reportLocation]);
+
+    /** Moves the pin to the device's GPS position; the address fields then fill in the usual way. */
+    const goToCurrentLocation = useCallback(async () => {
+        if (locating) return;
+        setLocating(true);
+        setLocateMessage(null);
+        try {
+            const position = await getDevicePosition();
+            const samePlace = Math.abs(position.lat - center.lat) <= 0.00001 && Math.abs(position.lng - center.lng) <= 0.00001;
+            if (mapRef.current) {
+                mapRef.current.panTo({ lat: position.lat, lng: position.lng });
+                mapRef.current.setZoom(18);
+            }
+            // When the map does not move, the idle event will not fire, so fill the address directly.
+            if (samePlace || !mapRef.current) reportLocation(position.lat, position.lng);
+            if (position.accuracyMeters > APPROXIMATE_ACCURACY_METERS) {
+                const distance = position.accuracyMeters >= 1000 ? `${(position.accuracyMeters / 1000).toFixed(1)} km` : `${position.accuracyMeters} m`;
+                setLocateMessage({ tone: 'info', text: `Location is approximate (within about ${distance}). Please move the pin to your exact doorstep.` });
+            }
+        } catch (error: any) {
+            setLocateMessage({ tone: 'error', text: error?.message || 'Could not find your location.' });
+        } finally {
+            setLocating(false);
+        }
+    }, [locating, center.lat, center.lng, reportLocation]);
 
     if (loadError) {
         return (
@@ -209,6 +212,32 @@ export default function GoogleMapsLocationPicker({
                     />
                 </div>
             </div>
+
+            {showCurrentLocationButton && (
+                <div className="absolute top-2 left-2 right-14 z-10 flex flex-col items-start gap-1.5">
+                    <button
+                        type="button"
+                        onClick={() => void goToCurrentLocation()}
+                        disabled={locating}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#FF2E7A] shadow-md border border-slate-200 hover:bg-slate-50 active:scale-95 transition-all disabled:opacity-70"
+                    >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3.5" />
+                            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                            <circle cx="12" cy="12" r="7.5" />
+                        </svg>
+                        {locating ? 'Finding your location…' : 'Use my current location'}
+                    </button>
+                    {locateMessage && (
+                        <p
+                            role={locateMessage.tone === 'error' ? 'alert' : 'status'}
+                            className={`max-w-xs rounded-lg px-2.5 py-1.5 text-[11px] font-medium shadow-sm ${locateMessage.tone === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}
+                        >
+                            {locateMessage.text}
+                        </p>
+                    )}
+                </div>
+            )}
 
             {/* Instruction overlay */}
             <div className="absolute bottom-2 left-2 right-2 z-10">

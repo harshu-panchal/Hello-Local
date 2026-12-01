@@ -604,7 +604,9 @@ export default function SellerAccountSettings() {
           )}
         </form>
       )}
-      {!loading && activeTab === 'location' && <SellerPickupDetailsCard />}
+      {!loading && activeTab === 'location' && (
+        <SellerPickupDetailsCard storeLatitude={sellerData.latitude} storeLongitude={sellerData.longitude} />
+      )}
       {/* Danger Zone: Store Deletion */}
       <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-5 sm:p-6 space-y-3 mt-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
