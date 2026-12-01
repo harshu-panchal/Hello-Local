@@ -183,7 +183,9 @@ export const getMyOrders = async (req: Request, res: Response) => {
                 },
                 // Keep original fields for backward compatibility
                 subtotal: orderObj.subtotal,
-                address: orderObj.deliveryAddress
+                address: orderObj.deliveryAddress,
+                // Delivery-partner orders use per-shipment codes; the in-house OTP is not shown.
+                ...(orderObj.deliveryProvider === "ADDLOGS" ? { deliveryOtp: undefined } : {}),
             };
         });
 
@@ -245,7 +247,8 @@ export const getOrderById = async (req: Request, res: Response) => {
 
         // Get customer's permanent delivery OTP
         const customer = await Customer.findById(userId).select('deliveryOtp');
-        const deliveryOtp = order.deliveryOtp || customer?.deliveryOtp;
+        // Delivery-partner orders have their own code per shipment; never show the in-house OTP for them.
+        const deliveryOtp = order.deliveryProvider === "ADDLOGS" ? undefined : order.deliveryOtp || customer?.deliveryOtp;
 
         // Transform order to match frontend Order type
         const orderObj = order.toObject();

@@ -265,3 +265,16 @@ Adloggs' "Integration & Go-Live Guide" requires a webhook registered in their da
 - Admins see the latest events under Adloggs Integration > "Recent webhook events" (`GET /api/v1/admin/delivery-providers/adloggs/webhook-events`). OTPs, phones and locations are never stored.
 - The status model accepts all four Go-Live sequences: skipped intermediate statuses move forward, "Arrived at delivery" -> "RTO Delivered" is applied, and RTO never counts as delivered.
 - Note: the token appears in the server's nginx access log (URL). Keep the logs root-only, or ask Adloggs for header support.
+
+## 15. Go-live (Dec 2026)
+
+**The switch.** Adloggs can take customer orders only when ALL of these are true on the server (checked in code, `adloggsLiveOrderBlockers`): `ADLOGGS_ENVIRONMENT=production`, the live `ADLOGGS_API_KEY`, `ADLOGGS_INTEGRATION_ENABLED`, `ADLOGGS_BOOKING_WORKER_ENABLED`, `ADLOGGS_STATUS_POLLING_ENABLED` and `ADLOGGS_CANCELLATION_WORKER_ENABLED` are `true`, and the owner sets `ADLOGGS_LIVE_ORDERS_ENABLED=true`. Until then Adloggs is listed as "not ready" in Admin > Delivery provider and cannot be selected. Selecting it is still an explicit admin action; becoming ready never switches the provider. Stored settings, requests and the database can never make it selectable. Staging (`development`) can take orders only when the server itself runs with `NODE_ENV=development` or `test`.
+
+**Seller settlement.** `ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED = true`.
+- Online: sellers are paid when delivery completes, with the existing commission calculation and timing (same routine as in-house Online orders; no courier share).
+- COD: Adloggs collects the cash. The order completes as Paid, but **sellers are paid only after an admin confirms the money arrived** (Admin > Shipment Operations > "Cash on delivery: waiting for the delivery partner's payment": amount received + payment reference, with a written note if the amount differs from what the riders collected). Payout uses the existing commission calculation, once per order (`externalCodRemittance.settledAt` + unique wallet references). It never touches courier wallets or courier debt, and no Adloggs fee is deducted from sellers. Platform totals are recorded once.
+- A returned-to-store (RTO) shipment collects nothing; the order settles after its RTO is resolved.
+
+**Customer OTP.** Delivery-partner orders never show or issue the in-house OTP; the customer sees the per-shipment delivery code instead.
+
+**Still not verified (shown as warnings, they do not block):** database/concurrency verification on a dedicated test database, a real COD sandbox booking (the staging account refused COD), and live-dashboard webhook registration. Confirm COD on the LIVE account with one small real order before announcing it.

@@ -6,12 +6,14 @@ import { orderError, withOrderTransaction } from "./orderTransactionService";
 import { payableForDelivery } from "./orderLifecycleService";
 import { queueOrderEffect } from "./orderEffectService";
 import { syncOrderShipments } from "./shipmentService";
+import { orderDeliveryProvider } from "./deliveryProviderService";
 
 export async function generateDeliveryOtp(orderId: string, options: { refresh?: boolean; courierId?: string } = {}): Promise<{ success: boolean; message: string }> {
   const order = await withOrderTransaction(orderId, async session => {
     const order = await Order.findById(orderId).session(session);
     if (!order) orderError("Order not found", 404);
     if (options.courierId && String(order!.deliveryBoy) !== options.courierId) orderError("This order is not assigned to you", 403);
+    if (orderDeliveryProvider(order) !== "IN_HOUSE") orderError("This order uses a delivery partner. The delivery code is shown with each shipment.", 409);
     if (["Delivered", "Cancelled", "Rejected", "Returned"].includes(order!.status)) orderError("This order cannot receive a delivery OTP.");
     if (!options.refresh && order!.status !== "Out for Delivery") orderError("Complete all seller pickups before requesting delivery OTP.");
     if (!options.refresh && (order!.deliveryOtpAttempts || 0) >= 5) orderError("Ask the customer to refresh their delivery OTP.");

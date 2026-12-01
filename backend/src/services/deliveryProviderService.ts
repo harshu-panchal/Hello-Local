@@ -2,6 +2,7 @@ import mongoose, { ClientSession } from "mongoose";
 import AppSettings from "../models/AppSettings";
 import SettingAuditLog from "../models/SettingAuditLog";
 import { isTransactionRetryError } from "./inHouseDeliveryService";
+import { adloggsCapabilities } from "./adloggs/adloggsConfig";
 
 /**
  * Global delivery provider selection (Phase 2).
@@ -10,8 +11,8 @@ import { isTransactionRetryError } from "./inHouseDeliveryService";
  * - Selection is separate from the in-house ON/OFF switch: neither changes
  *   the other.
  * - A provider can only be selected when it is operational (configured AND
- *   enabled). Addlogs is listed but has no integration yet, so it is never
- *   configured, never selectable and never receives work.
+ *   enabled). Adloggs is operational only when the server is fully ready for
+ *   it AND the owner has switched live orders on in the server environment.
  * - New delivery-dependent checkouts require the active provider to be
  *   operational; otherwise they are refused.
  * - Each online order records its provider when it is placed; later changes
@@ -22,15 +23,6 @@ export const DELIVERY_PROVIDERS = ["IN_HOUSE", "ADDLOGS"] as const;
 export type DeliveryProviderId = (typeof DELIVERY_PROVIDERS)[number];
 export const DEFAULT_DELIVERY_PROVIDER: DeliveryProviderId = "IN_HOUSE";
 export const DELIVERY_PROVIDER_SETTING = "deliveryProvider.active";
-
-/**
- * Whether Adloggs may take LIVE customer orders. The client and workers exist
- * (Phase 6) but live activation is not authorised: sandbox verification,
- * webhook authentication and business approvals are still pending. A code
- * constant on purpose, so no stored setting, env flag or API key can make
- * Adloggs selectable. (Internal id stays "ADDLOGS" for stored data.)
- */
-export const ADDLOGS_INTEGRATION_AVAILABLE = false;
 
 export const DELIVERY_UNAVAILABLE = "DELIVERY_UNAVAILABLE";
 export const DELIVERY_UNAVAILABLE_MESSAGE =
@@ -96,16 +88,25 @@ export function providerReadinessFrom(settings: any): ProviderReadiness[] {
       status: inHouseEnabled ? "AVAILABLE" : "DISABLED",
       reason: inHouseEnabled ? undefined : "In-house delivery is switched off.",
     },
-    {
-      id: "ADDLOGS",
-      label: "Adloggs",
-      configured: ADDLOGS_INTEGRATION_AVAILABLE,
-      enabled: false,
-      operational: false,
-      status: "NOT_CONFIGURED",
-      reason: "Adloggs is not activated for live orders yet (sandbox verification, webhook authentication and approvals pending).",
-    },
+    adloggsReadiness(),
   ];
+}
+
+/**
+ * Adloggs readiness comes only from the server environment (never from stored
+ * settings or request data). Internal id stays "ADDLOGS" for stored data.
+ */
+function adloggsReadiness(): ProviderReadiness {
+  const { productionActivationEligible: ready, liveOrderBlockers } = adloggsCapabilities();
+  return {
+    id: "ADDLOGS",
+    label: "Adloggs",
+    configured: ready,
+    enabled: ready,
+    operational: ready,
+    status: ready ? "AVAILABLE" : "NOT_CONFIGURED",
+    reason: ready ? undefined : `Adloggs is not ready for customer orders: ${liveOrderBlockers.join(" ")}`,
+  };
 }
 
 async function readSettings(session?: ClientSession) {

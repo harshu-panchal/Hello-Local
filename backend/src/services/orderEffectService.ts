@@ -50,7 +50,7 @@ export async function processOrderEffects(orderId?: string) {
         if (!result.success) throw new Error(result.message || "Commission reversal failed");
       } else if (task.kind === "Settlement" || task.kind === "ExternalSettlement") {
         const { processOrderStatusTransition } = await import("./orderService");
-        const order = await Order.findById(key).select("status deliveryProvider paymentMethod");
+        const order = await Order.findById(key).select("status deliveryProvider paymentMethod externalCodRemittance");
         if (order?.status !== "Delivered") {
           await OrderEffect.updateOne({ _id: task._id }, { $set: { status: "Complete", lastError: "Order no longer delivered" } });
           continue;
@@ -63,13 +63,20 @@ export async function processOrderEffects(orderId?: string) {
         }
         if (task.kind === "ExternalSettlement") {
           const { ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED } = await import("./adloggs/adloggsConfig");
-          if (!external || !ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED || order.paymentMethod === "COD") {
-            // COD: the existing COD payout assumes our own courier collected the cash; external
-            // COD settlement must be reconciled with the provider's COD Settlement report first.
+          const codWaiting = order.paymentMethod === "COD" && !order.externalCodRemittance?.confirmedAt;
+          if (!external || !ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED || codWaiting) {
             await OrderEffect.updateOne({ _id: task._id }, { $set: { status: "Held",
               lastError: !external ? "Not an external delivery order."
-                : order.paymentMethod === "COD" ? "External COD seller settlement waits for reconciliation with the provider's COD Settlement report."
-                : "External seller settlement is not approved yet." } });
+                : !ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED ? "External seller settlement is switched off."
+                : "COD: waiting for an admin to confirm the delivery partner has sent this money." } });
+            continue;
+          }
+          if (order.paymentMethod === "COD") {
+            // Never the in-house courier cash flow: the provider collected and remitted this money.
+            const { settleExternalCodOrder } = await import("./adloggs/adloggsCodSettlementService");
+            await settleExternalCodOrder(key);
+            await Order.updateOne({ _id: key }, { $set: { settlementStatus: "Complete", settlementError: null } });
+            await OrderEffect.updateOne({ _id: task._id }, { $set: { status: "Complete", lastError: null } });
             continue;
           }
         }
@@ -86,7 +93,7 @@ export async function processOrderEffects(orderId?: string) {
       await OrderEffect.updateOne({ _id: task._id }, { $set: {
         status: "Failed", lastError: error.message, nextAttemptAt: new Date(Date.now() + 60000),
       } });
-      if (task.kind === "Settlement") await Order.updateOne({ _id: key },
+      if (task.kind === "Settlement" || task.kind === "ExternalSettlement") await Order.updateOne({ _id: key },
         { $set: { settlementStatus: "Failed", settlementError: error.message } });
       console.error(`Order ${key} ${task.kind} queued for retry:`, error.message);
     } finally {

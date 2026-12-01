@@ -13,7 +13,7 @@ import { useToast } from "../../../context/ToastContext";
 
 const CAPABILITY_ROWS: { key: keyof AdloggsAdminStatus["capabilities"]; label: string }[] = [
   { key: "configured", label: "Integration configured" },
-  { key: "apiAccessAllowed", label: "API access (development only)" },
+  { key: "apiAccessAllowed", label: "API access" },
   { key: "serviceabilityReady", label: "Serviceability checks" },
   { key: "bookingReady", label: "Shipment booking" },
   { key: "statusReconciliationReady", label: "Status reconciliation" },
@@ -21,7 +21,7 @@ const CAPABILITY_ROWS: { key: keyof AdloggsAdminStatus["capabilities"]; label: s
   { key: "webhookReady", label: "Status webhooks" },
   { key: "onlinePaymentReady", label: "Online-paid orders" },
   { key: "codReady", label: "Cash on delivery" },
-  { key: "productionActivationEligible", label: "Live activation" },
+  { key: "productionActivationEligible", label: "Ready for customer orders" },
 ];
 
 const when = (value?: string | null) => (value ? new Date(value).toLocaleString() : "never");
@@ -187,7 +187,7 @@ export default function AdloggsStatusCard() {
           )}
           {!!status.capabilities.blockers.length && (
             <details className="mt-3 text-xs text-neutral-700">
-              <summary className="cursor-pointer font-semibold">Why live activation is blocked ({status.capabilities.blockers.length})</summary>
+              <summary className="cursor-pointer font-semibold">Open items and warnings ({status.capabilities.blockers.length})</summary>
               <ul className="mt-1 list-disc pl-4 space-y-0.5">
                 {status.capabilities.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}
               </ul>

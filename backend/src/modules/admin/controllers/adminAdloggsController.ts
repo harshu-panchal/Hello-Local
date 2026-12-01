@@ -3,7 +3,8 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import { getAdloggsAdminStatus, checkAdloggsWallet, updateSellerAdloggsProfile, getAdloggsDataReadiness, listRecentAdloggsWebhookEvents } from "../../../services/adloggs/adloggsAdminService";
 import { resolveUnknownBookingOutcome, UNKNOWN_OUTCOME_ACTIONS } from "../../../services/adloggs/adloggsBookingService";
 import { handleExternalCancellation, PROVIDER_CANCELLATION_ACTIONS, getRtoResolutionPreview } from "../../../services/adloggs/adloggsCancellationWorkflow";
-import { processOrderEffects } from "../../../services/orderEffectService";
+import { processOrderEffects, runOrderEffects } from "../../../services/orderEffectService";
+import { listPendingCodRemittances, confirmCodRemittance } from "../../../services/adloggs/adloggsCodSettlementService";
 
 /** Admin-only Adloggs endpoints (mounted behind the Admin router guard). No secrets are ever returned. */
 
@@ -82,4 +83,27 @@ export const resolveExternalCancellation = asyncHandler(async (req: Request, res
   });
   if (result.ok && result.state === "COMPLETED") await processOrderEffects().catch(() => undefined);
   return res.status(result.ok ? 200 : result.state === "INVALID" ? 400 : 409).json({ success: result.ok, state: result.state, message: result.message });
+});
+
+/** GET /admin/delivery-providers/adloggs/cod-remittances — delivered COD orders awaiting the partner's money. */
+export const getCodRemittances = asyncHandler(async (_req: Request, res: Response) => {
+  return res.status(200).json({ success: true, data: await listPendingCodRemittances() });
+});
+
+/**
+ * POST /admin/orders/:id/adloggs/cod-remittance  body: { amountReceived, reference, note? }
+ * Confirms the delivery partner has sent this order's COD money; the sellers are then paid once.
+ * The acting admin always comes from the authenticated session.
+ */
+export const confirmOrderCodRemittance = asyncHandler(async (req: Request, res: Response) => {
+  const body = req.body ?? {};
+  const result = await confirmCodRemittance(req.params.id, {
+    amountReceived: body.amountReceived, reference: body.reference, note: body.note, adminId: String(req.user?.userId ?? ""),
+  });
+  if (!result.ok) {
+    return res.status(result.status).json({ success: false, message: result.message,
+      ...(result.expectedAmount === undefined ? {} : { expectedAmount: result.expectedAmount }) });
+  }
+  await runOrderEffects(req.params.id);
+  return res.status(200).json({ success: true, message: result.message });
 });

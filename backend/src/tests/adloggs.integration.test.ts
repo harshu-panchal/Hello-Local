@@ -23,7 +23,7 @@ import { loadAdloggsConfig, adloggsCapabilities, ADLOGGS_HOSTS, ADLOGGS_PATHS, A
   ADLOGGS_ACTIVATION_REQUIREMENTS, ADLOGGS_APPROVED_PICKUP_WINDOW_MINUTES, ADLOGGS_PICKUP_SEMANTICS_CONFIRMED, adloggsActivationBlockers } from "../services/adloggs/adloggsConfig";
 import { adloggsIneligibleStores, allocateCodCollectible } from "../services/adloggs/adloggsPayload";
 import { sellerCancellationRefundAmount } from "../services/orderLifecycleService";
-import { ADDLOGS_INTEGRATION_AVAILABLE } from "../services/deliveryProviderService";
+import { providerStateFrom } from "../services/deliveryProviderService";
 import OrderEffect from "../models/OrderEffect";
 import { runRtoEscalationSweep } from "../services/adloggs/adloggsCancellationWorkflow";
 import { aggregateExternalOutcome, shipmentOutcomeClass, releaseHeldExternalSettlements } from "../services/adloggs/adloggsOrderOutcomeService";
@@ -99,13 +99,53 @@ test("config: everything is disabled by default and fails closed", () => {
   assert.ok(caps.blockers.some(b => /ADLOGGS_ENVIRONMENT is not set/.test(b)));
 });
 
-test("config: production host is never reachable in this phase; only documented hosts exist", () => {
-  const config = loadAdloggsConfig({ ...DEV_ENV, ADLOGGS_ENVIRONMENT: "production" });
-  assert.equal(config.baseUrl, null);
-  assert.equal(adloggsCapabilities(config).apiAccessAllowed, false);
+test("config: the production host is used only for the exact value 'production'; only documented hosts exist", () => {
+  const live = loadAdloggsConfig({ ...DEV_ENV, ADLOGGS_ENVIRONMENT: "production" });
+  assert.equal(live.baseUrl, "https://app.adloggs.com");
+  assert.equal(loadAdloggsConfig(DEV_ENV).baseUrl, "https://dev.adloggs.com");
   assert.deepEqual(ADLOGGS_HOSTS, { development: "https://dev.adloggs.com", production: "https://app.adloggs.com" });
-  assert.equal(loadAdloggsConfig({ ...DEV_ENV, ADLOGGS_ENVIRONMENT: "Development" }).environment, null, "exact value required");
+  for (const bad of ["Development", "Production", "prod", "live", ""]) {
+    assert.equal(loadAdloggsConfig({ ...DEV_ENV, ADLOGGS_ENVIRONMENT: bad }).baseUrl, null, `exact value required: ${bad}`);
+  }
   assert.doesNotMatch(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_(BASE_)?URL|process\.env\.ADLOGGS_HOST/, "no configurable URL");
+  const harness = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "adloggs-sandbox.ts"), "utf8");
+  assert.match(harness, /config\.environment !== "development"\) fail/, "the test harness can never touch production");
+});
+
+const LIVE_ENV = { ...DEV_ENV, ADLOGGS_ENVIRONMENT: "production", ADLOGGS_LIVE_ORDERS_ENABLED: "true", NODE_ENV: "production" } as NodeJS.ProcessEnv;
+
+test("go-live switch: customer orders need the owner's switch AND a fully ready production setup", () => {
+  const ready = (env: NodeJS.ProcessEnv) => adloggsCapabilities(loadAdloggsConfig(env));
+  assert.equal(ready(LIVE_ENV).productionActivationEligible, true);
+  assert.deepEqual(ready(LIVE_ENV).liveOrderBlockers, []);
+  for (const [name, change] of Object.entries({
+    switchOff: { ADLOGGS_LIVE_ORDERS_ENABLED: "false" }, switchMissing: { ADLOGGS_LIVE_ORDERS_ENABLED: undefined },
+    noKey: { ADLOGGS_API_KEY: "" }, integrationOff: { ADLOGGS_INTEGRATION_ENABLED: "false" },
+    noBooking: { ADLOGGS_BOOKING_WORKER_ENABLED: "false" }, noPolling: { ADLOGGS_STATUS_POLLING_ENABLED: "false" },
+    noCancel: { ADLOGGS_CANCELLATION_WORKER_ENABLED: "false" }, stagingOnLiveServer: { ADLOGGS_ENVIRONMENT: "development" },
+    stagingUnknownServer: { ADLOGGS_ENVIRONMENT: "development", NODE_ENV: undefined },
+  })) {
+    const caps = ready({ ...LIVE_ENV, ...change } as NodeJS.ProcessEnv);
+    assert.equal(caps.productionActivationEligible, false, name);
+    assert.ok(caps.liveOrderBlockers.length > 0, name);
+  }
+  assert.equal(ready({ ...LIVE_ENV, ADLOGGS_ENVIRONMENT: "development", NODE_ENV: "development" } as NodeJS.ProcessEnv).productionActivationEligible, true,
+    "staging orders only on an explicitly non-production server");
+  assert.equal(JSON.stringify(ready(LIVE_ENV)).includes(KEY), false, "capabilities never contain the key");
+});
+
+test("go-live switch: Adloggs becomes selectable only through the server environment, never through stored data", () => {
+  const saved = { ...process.env };
+  try {
+    for (const key of Object.keys(process.env).filter(k => k.startsWith("ADLOGGS_"))) delete process.env[key];
+    const off = providerStateFrom({ inHouseDelivery: { enabled: true }, deliveryProvider: { active: "ADDLOGS" }, addlogs: { enabled: true } });
+    assert.equal(off.providers.find(p => p.id === "ADDLOGS")!.operational, false);
+    assert.equal(off.deliveryAvailable, false);
+    Object.assign(process.env, LIVE_ENV);
+    const on = providerStateFrom({ inHouseDelivery: { enabled: false }, deliveryProvider: { active: "ADDLOGS" } });
+    assert.deepEqual([on.providers.find(p => p.id === "ADDLOGS")!.status, on.deliveryAvailable], ["AVAILABLE", true]);
+    assert.equal(providerStateFrom({}).activeProvider, "IN_HOUSE", "becoming ready never switches the provider by itself");
+  } finally { process.env = saved; }
 });
 
 test("config: a key alone is not enough; each capability has its own gate; COD stays off", () => {
@@ -932,23 +972,22 @@ test("routes: Adloggs admin endpoints are admin-only; webhook is the only public
   assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_WEBHOOK_AUTH_CONTRACT_CONFIRMED = true/);
 });
 
-test("safety: HTTP only in the client; no production activation; Adloggs still unselectable", () => {
+test("safety: HTTP only in the client; money services untouched; tracking never moves money", () => {
   const dir = path.join(__dirname, "..", "services", "adloggs");
   for (const file of fs.readdirSync(dir).filter(f => f !== "adloggsClient.ts")) {
     assert.doesNotMatch(fs.readFileSync(path.join(dir, file), "utf8"), /axios|fetch\(/, file);
   }
-  assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_PRODUCTION_ACTIVATION_ALLOWED = false/);
-  assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_COD_ALLOWED = true/, "COD gate open (business decision); production still gated below");
-  assert.match(src("services/deliveryProviderService.ts"), /ADDLOGS_INTEGRATION_AVAILABLE = false/);
+  assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_COD_ALLOWED = true/);
   for (const rel of ["services/commissionService.ts", "services/codSettlementService.ts", "services/refundService.ts", "services/paymentService.ts"]) {
     assert.doesNotMatch(src(rel), /adloggs/i, `${rel} untouched by the integration`);
   }
-  // Phase 7: the financial worker references Adloggs ONLY to read the (false) external-settlement gate.
+  // The financial worker's only Adloggs coupling: the settlement switch and the COD settlement service.
   const effects = src("services/orderEffectService.ts");
-  assert.deepEqual(effects.match(/adloggs[\w/]*/gi)?.filter(m => !/^adloggs\/adloggsConfig$|^ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED$/i.test(m)) ?? [], [],
+  assert.deepEqual(effects.match(/adloggs[\w/]*/gi)?.filter(m => !/^adloggs\/adloggs(Config|CodSettlementService)$|^ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED$/i.test(m)) ?? [], [],
     "no other Adloggs coupling in the financial worker");
-  assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED = false/);
   assert.match(effects, /Unknown kinds never fall through to a money-moving branch/);
+  const codService = src("services/adloggs/adloggsCodSettlementService.ts");
+  assert.doesNotMatch(codService, /Delivery\.|deliveryBoyId|pendingAdminPayout|cashCollected|settleCourierCodDebt|processCODOrderDelivery/, "never the courier cash flow");
   const tracking = src("services/adloggs/adloggsTrackingService.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""); // code only
   assert.doesNotMatch(tracking, /deliveryBoy|sellerPickups|deliveryOtp|refundOrder|processRefund|releaseMany|reserveMany|queueOrderEffect|processCODOrderDelivery|distributeCommissions/, "no courier, OTP, refund, restock or settlement calls");
 });
@@ -1021,26 +1060,27 @@ test("outcome precedence: a delivery that went ahead despite a refused cancellat
   assert.equal(aggregateExternalOutcome([{ status: "RETURNED_TO_ORIGIN" }]).state, "ALL_RTO", "RTO is never a successful delivery");
 });
 
-test("settlement gate: held external settlements are never released while the gate is disabled", async t => {
-  const writes = t.mock.method(OrderEffect, "updateMany", async () => ({ modifiedCount: 99 }));
-  assert.deepEqual(await releaseHeldExternalSettlements(t0), { released: 0, disabled: true });
-  assert.equal(writes.mock.callCount(), 0);
-  assert.match(src("services/adloggs/adloggsConfig.ts"), /ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED = false/);
+test("settlement release: online and confirmed COD are released; unconfirmed COD stays held", async t => {
+  const effects = [{ _id: "online", order: "o1" }, { _id: "cod-waiting", order: "o2" }, { _id: "cod-paid", order: "o3" }];
+  t.mock.method(OrderEffect, "find", () => lean(() => effects));
+  let filter: any;
+  t.mock.method(Order, "find", (query: any) => { filter = query; return lean(() => [{ _id: "o1" }, { _id: "o3" }]); });
+  const writes = t.mock.method(OrderEffect, "updateMany", async () => ({ modifiedCount: 2 }));
+  assert.deepEqual(await releaseHeldExternalSettlements(t0), { released: 2, disabled: false });
+  assert.deepEqual((writes.mock.calls[0].arguments as any[])[0]._id.$in, ["online", "cod-paid"]);
+  assert.deepEqual(filter.$or, [{ paymentMethod: { $ne: "COD" } }, { "externalCodRemittance.confirmedAt": { $exists: true } }]);
 });
 
-test("activation: Online-only activation requires every evidence item; settlement disabled blocks it", () => {
-  assert.equal(ADDLOGS_INTEGRATION_AVAILABLE, false);
-  const missing = adloggsActivationBlockers();
+test("verification record: unverified items stay visible as warnings", () => {
   for (const key of ["sandboxBooking", "statusTracking", "cancellation", "pickupPolicy", "merchantProductRequirements", "unknownOutcomeRecovery",
     "cancellationRefund", "sellerSettlement", "rtoResolution", "statusUpdates", "databaseVerification"]) {
     assert.ok(key in ADLOGGS_ACTIVATION_REQUIREMENTS, key);
   }
-  assert.ok(missing.some(label => /Seller settlement/.test(label)), "settlement gate disabled => activation blocked");
-  // Invariant: Adloggs may only become selectable when nothing is missing.
-  if (ADDLOGS_INTEGRATION_AVAILABLE) assert.deepEqual(missing, []);
+  const missing = adloggsActivationBlockers();
+  assert.ok(missing.some(label => /dedicated test database/.test(label)), "never verified on a real database");
   const caps = adloggsCapabilities(loadAdloggsConfig(DEV_ENV));
-  assert.equal(caps.productionActivationEligible, false);
-  assert.ok(caps.blockers.some(b => /Live activation requires: Seller settlement/.test(b)));
+  assert.equal(caps.productionActivationEligible, false, "no go-live switch in the test environment");
+  assert.ok(caps.blockers.some(b => /Not yet verified: Database and concurrency/.test(b)));
 });
 
 // --- Approved business decisions (final policy update) ---
@@ -1102,17 +1142,13 @@ test("OTPs: each party sees only its own code, only while relevant; admins and c
   assert.equal(externalView({ ...ready, bookingIntent: { state: "PENDING" }, adloggs: { otps } }, "customer")!.deliveryOtp, undefined, "not before booking");
 });
 
-test("activation: simultaneous Online + COD launch needs every Online AND every COD requirement", () => {
+test("verification record: COD items not yet proven are still listed", () => {
   const byScope = (scope: string) => Object.entries(ADLOGGS_ACTIVATION_REQUIREMENTS).filter(([, r]) => r.scope === scope).map(([key]) => key);
   for (const key of ["codEnabledInCode", "codAllocation", "codSandboxBooking", "codCollection", "codRemittance", "codFailedCollection", "codRto", "codSellerSettlement"]) {
     assert.ok(byScope("COD").includes(key), key);
   }
-  assert.ok(byScope("BOTH").includes("sellerSettlement") && byScope("BOTH").includes("merchantProductRequirements"));
   const missing = adloggsActivationBlockers();
-  assert.ok(missing.some(label => /COD remittance/.test(label)), "COD requirements still block the simultaneous launch");
-  assert.ok(missing.some(label => /Seller settlement/.test(label)) && missing.some(label => /webhooks/i.test(label)), "Online requirements still block it too");
-  assert.equal(missing.some(label => /real sandbox booking succeeded/.test(label)), false, "real Online sandbox booking verified");
-  assert.equal(ADDLOGS_INTEGRATION_AVAILABLE, false);
+  assert.ok(missing.some(label => /real sandbox COD booking/.test(label)), "no COD booking has been verified");
   assert.equal(missing.some(label => /ADLOGGS_COD_ALLOWED/.test(label)), false, "COD gate enabled in code");
 });
 

@@ -110,6 +110,14 @@ export interface IOrder extends Document {
   /** Durable "shipments need re-syncing" marker, set by flows that run outside an order transaction (returns). */
   shipmentSyncPending?: boolean;
   /**
+   * External-provider COD: the admin's confirmation that the provider sent the
+   * collected cash to Hello Local. Seller payout happens only after this.
+   */
+  externalCodRemittance?: {
+    amountReceived: number; amountExpected: number; reference: string; note?: string;
+    confirmedAt: Date; confirmedBy?: mongoose.Types.ObjectId; settledAt?: Date;
+  };
+  /**
    * Phase 7: aggregated outcome of an external-provider (Adloggs) order across
    * its seller shipments. Set only by adloggsOrderOutcomeService.
    */
@@ -451,6 +459,14 @@ const OrderSchema = new Schema<IOrder>(
     },
     shipmentSyncPending: {
       type: Boolean,
+    },
+    externalCodRemittance: {
+      type: new Schema({
+        amountReceived: { type: Number, required: true, min: 0 }, amountExpected: { type: Number, required: true, min: 0 },
+        reference: { type: String, required: true, trim: true, maxlength: 120 }, note: { type: String, trim: true, maxlength: 300 },
+        confirmedAt: { type: Date, required: true }, confirmedBy: { type: Schema.Types.ObjectId, ref: "Admin" }, settledAt: Date,
+      }, { _id: false }),
+      default: undefined,
     },
     externalDeliveryOutcome: {
       type: new Schema({

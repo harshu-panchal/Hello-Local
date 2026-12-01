@@ -13,7 +13,8 @@ export interface AdloggsCapabilities {
   webhookReady: boolean;
   onlinePaymentReady: boolean;
   codReady: boolean;
-  productionActivationEligible: false;
+  productionActivationEligible: boolean;
+  liveOrderBlockers: string[];
   blockers: string[];
 }
 
@@ -99,3 +100,20 @@ export interface AdloggsWebhookEventRow {
 /** Latest received Adloggs status webhooks (evidence for the Go-Live test cases). */
 export const getAdloggsWebhookEvents = async () =>
   (await api.get<{ success: boolean; data: AdloggsWebhookEventRow[] }>("/admin/delivery-providers/adloggs/webhook-events")).data;
+
+export interface CodRemittanceRow {
+  orderId: string;
+  orderNumber: string;
+  deliveredAt: string | null;
+  expectedAmount: number | null;
+  problem: string | null;
+  shipments: { shipmentNumber: string; collected: number | null }[];
+}
+
+/** Delivered COD orders whose money the delivery partner still has to send. */
+export const getCodRemittances = async () =>
+  (await api.get<{ success: boolean; data: CodRemittanceRow[] }>("/admin/delivery-providers/adloggs/cod-remittances")).data;
+
+/** Confirm the partner's payment for one order; the sellers are then paid (once). */
+export const confirmCodRemittance = async (orderId: string, body: { amountReceived: number; reference: string; note?: string }) =>
+  (await api.post<{ success: boolean; message: string }>(`/admin/orders/${orderId}/adloggs/cod-remittance`, body)).data;

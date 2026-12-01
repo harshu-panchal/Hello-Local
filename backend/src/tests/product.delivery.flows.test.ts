@@ -1248,7 +1248,7 @@ test("external outcome: in-house orders are never touched", async t => {
   assert.notEqual(h.order.status, "Delivered");
 });
 
-test("effect worker: external settlement is HELD; in-house Settlement never runs for Adloggs orders; unknown kinds never move money", async t => {
+test("effect worker: Online external settlement runs; in-house Settlement never runs for Adloggs orders; unknown kinds never move money", async t => {
   const h = harness(t, { status: "Delivered", settlementStatus: "Pending", deliveryProvider: "ADDLOGS", paymentMethod: "Online", paymentStatus: "Paid" });
   const tasks = [
     { _id: `${h.id}:external-settlement`, order: h.order._id, kind: "ExternalSettlement", status: "Pending", nextAttemptAt: new Date() },
@@ -1262,11 +1262,11 @@ test("effect worker: external settlement is HELD; in-house Settlement never runs
   t.mock.method(mongoose.models.OrderFinanceLease, "updateOne", async () => ({}));
   const orderWrites: any[] = [];
   t.mock.method(Order, "updateOne", async (_filter: any, update: any) => { orderWrites.push(update); return {} as any; });
-  t.mock.method(Order, "findById", () => h.query(() => h.order) as any);
+  // The settlement routine reads the order with populated items; no items means nothing to pay out.
+  t.mock.method(Order, "findById", () => ({ ...h.query(() => h.order), populate: async () => ({ ...h.order, items: [] }) }) as any);
   await processOrderEffects(h.id);
-  assert.deepEqual(tasks.map(task => task.status), ["Held", "Held", "Held"]);
-  assert.equal(orderWrites.length, 0, "no settlement status change, so nothing was executed");
-  assert.equal(h.order.settlementStatus, "Pending");
+  assert.deepEqual(tasks.map(task => task.status), ["Complete", "Held", "Held"]);
+  assert.deepEqual(orderWrites.map(write => write.$set.settlementStatus), ["Complete"], "exactly one settlement ran");
 });
 
 // ==========================================================================
@@ -1381,7 +1381,7 @@ test("RTO preview: admin sees evidence, the unreported reason and the refund bre
   assert.deepEqual([full.refund.components.shipping, full.refund.components.platformFee, full.refund.components.tip], [20, 5, 10]);
 });
 
-test("Adloggs COD: delivery completes the order as paid (cash collected by Adloggs); seller payout stays held", async t => {
+test("Adloggs COD: delivery completes the order as paid; seller payout waits for the admin's remittance confirmation", async t => {
   const h = await preparedOrder(t, { deliveryProvider: "ADDLOGS", paymentMethod: "COD", paymentStatus: "Pending", deliveryBoy: undefined });
   h.shipmentOf(h.sellerA).status = "DELIVERED"; h.shipmentOf(h.sellerB).status = "DELIVERED";
   assert.equal((await syncExternalOrderOutcome(h.id))?.state, "ALL_DELIVERED");
@@ -1395,6 +1395,13 @@ test("Adloggs COD: delivery completes the order as paid (cash collected by Adlog
   t.mock.method(mongoose.models.OrderFinanceLease, "updateOne", async () => ({}));
   t.mock.method(Order, "findById", () => h.query(() => h.order) as any);
   await processOrderEffects(h.id);
-  assert.equal(task.status, "Held", "never the in-house COD courier cash flow");
-  assert.match(task.lastError, /COD Settlement report/);
+  assert.equal(task.status, "Held", "nothing is paid before the money arrives");
+  assert.match(task.lastError, /waiting for an admin to confirm/);
+});
+
+test("delivery OTP: the in-house code is never issued for delivery-partner orders", async t => {
+  const h = harness(t, { status: "Out for Delivery", deliveryProvider: "ADDLOGS" });
+  const before = h.order.deliveryOtp;
+  await assert.rejects(generateDeliveryOtp(h.id, { refresh: true }), /delivery partner/);
+  assert.equal(h.order.deliveryOtp, before);
 });

@@ -12,6 +12,7 @@ import {
 import { useToast } from "../../../context/ToastContext";
 import ResolveBookingOutcomeDialog from "../components/ResolveBookingOutcomeDialog";
 import ExternalCancellationDialog from "../components/ExternalCancellationDialog";
+import CodRemittanceCard from "../components/CodRemittanceCard";
 import type { ExternalCancellationAction } from "../../../services/api/admin/adminAdloggsService";
 
 const FILTERS: { value: ShipmentFilter; label: string }[] = [
@@ -281,6 +282,7 @@ export default function AdminShipments() {
             className="rounded-lg border border-neutral-300 px-3 py-1.5 disabled:opacity-50">Next</button>
         </div>
       </div>
+      <CodRemittanceCard />
       {cancelling && (
         <ExternalCancellationDialog
           shipmentId={cancelling.row.id}

@@ -21,7 +21,6 @@ import {
   providerStateFrom,
   resolveProviderForNewOrder,
   setActiveDeliveryProvider,
-  ADDLOGS_INTEGRATION_AVAILABLE,
 } from "../services/deliveryProviderService";
 import { setInHouseDeliveryEnabled } from "../services/inHouseDeliveryService";
 import {
@@ -95,7 +94,6 @@ test("defaults: new settings select IN_HOUSE; legacy or unknown values read as I
 });
 
 test("readiness: enabled in-house is available; Addlogs is listed but not configured", () => {
-  assert.equal(ADDLOGS_INTEGRATION_AVAILABLE, false);
   const state = providerStateFrom({ inHouseDelivery: { enabled: true } });
   const inHouse = state.providers.find(p => p.id === "IN_HOUSE")!;
   const addlogs = state.providers.find(p => p.id === "ADDLOGS")!;

@@ -15,8 +15,8 @@ import { ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED } from "./adloggsConfig";
  * Effects:
  *  - ALL_DELIVERED / DELIVERED_AND_CANCELLED (cancelled part already handled by
  *    the cancellation lifecycle): order -> Delivered, remaining items ->
- *    Delivered, and ONE ExternalSettlement effect is queued, which stays HELD
- *    until external settlement is approved.
+ *    Delivered, and ONE ExternalSettlement effect is queued (COD waits for the
+ *    admin's confirmation of the provider remittance).
  *  - Any RTO, or anything unresolved: recorded with an attention note for an
  *    admin; no refund, restock or settlement is automated.
  */
@@ -102,12 +102,19 @@ export async function syncExternalOrderOutcome(orderId: string, now = new Date()
 }
 
 /**
- * Held ExternalSettlement effects become runnable ONLY after the gate is enabled
- * in a reviewed change. While it is disabled this does nothing. Re-releasing is
- * harmless: the worker only pays Pending commissions (Pending -> Paid, per-order lease).
+ * Makes held ExternalSettlement effects runnable when they can actually run:
+ * the settlement gate is on and, for COD, an admin has confirmed the provider's
+ * remittance. Re-releasing is harmless: payouts are idempotent.
  */
 export async function releaseHeldExternalSettlements(now = new Date()): Promise<{ released: number; disabled: boolean }> {
   if (!ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED) return { released: 0, disabled: true };
-  const result = await OrderEffect.updateMany({ kind: "ExternalSettlement", status: "Held" }, { $set: { status: "Pending", nextAttemptAt: now, lastError: null } });
+  const held: any[] = await OrderEffect.find({ kind: "ExternalSettlement", status: "Held" }).select("order").lean();
+  if (!held.length) return { released: 0, disabled: false };
+  const eligible: any[] = await Order.find({ _id: { $in: held.map(effect => effect.order) },
+    $or: [{ paymentMethod: { $ne: "COD" } }, { "externalCodRemittance.confirmedAt": { $exists: true } }] }).select("_id").lean();
+  const runnable = new Set(eligible.map(order => String(order._id)));
+  const ids = held.filter(effect => runnable.has(String(effect.order))).map(effect => effect._id);
+  if (!ids.length) return { released: 0, disabled: false };
+  const result = await OrderEffect.updateMany({ _id: { $in: ids }, status: "Held" }, { $set: { status: "Pending", nextAttemptAt: now, lastError: null } });
   return { released: result.modifiedCount ?? 0, disabled: false };
 }

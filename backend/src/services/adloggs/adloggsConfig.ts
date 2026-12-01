@@ -17,8 +17,13 @@ export const ADLOGGS_HOSTS = {
 } as const;
 export type AdloggsEnvironment = keyof typeof ADLOGGS_HOSTS;
 
-/** Live/production use is not authorised in Phase 6. */
-export const ADLOGGS_PRODUCTION_ACTIVATION_ALLOWED = false;
+/**
+ * Live (production) host permitted (business go-live decision, Dec 2026).
+ * It is only used when ADLOGGS_ENVIRONMENT=production, and customer orders are
+ * only routed to Adloggs when the owner also sets ADLOGGS_LIVE_ORDERS_ENABLED=true
+ * and the integration is fully ready (see adloggsLiveOrderBlockers).
+ */
+export const ADLOGGS_PRODUCTION_ACTIVATION_ALLOWED = true;
 /**
  * Adloggs COD (enabled by business decision, Nov 2026): Adloggs riders collect
  * the cash and Adloggs settles it with Hello Local on its platform
@@ -27,11 +32,14 @@ export const ADLOGGS_PRODUCTION_ACTIVATION_ALLOWED = false;
  */
 export const ADLOGGS_COD_ALLOWED = true;
 /**
- * Seller settlement for Adloggs-delivered orders (Phase 7). The effect is
- * queued durably but HELD until the business approves the settlement policy
- * (see backend/docs/ADLOGGS_INTEGRATION.md, "Seller settlement decisions").
+ * Seller settlement for Adloggs-delivered orders (approved Dec 2026):
+ *  - Online: sellers are paid when delivery completes, with the existing
+ *    commission calculation and timing.
+ *  - COD: sellers are paid only after an admin confirms that Adloggs has sent
+ *    the collected money (same principle as the in-house courier hand-over).
+ * Setting this to false holds every external settlement again.
  */
-export const ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED = false;
+export const ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED = true;
 /**
  * Webhook authentication. Adloggs documents no signature or header (API doc:
  * "client authentication"; Go-Live guide: just "enter the URL"). We therefore
@@ -64,10 +72,9 @@ export const ADLOGGS_PICKUP_SEMANTICS_CONFIRMED = true;
  */
 
 /**
- * Online-only activation requirements. Each becomes true only in a reviewed
- * change once its evidence exists (real sandbox runs, approvals, tests).
- * Adloggs cannot be made selectable for live orders while any is false
- * (enforced by tests against ADDLOGS_INTEGRATION_AVAILABLE).
+ * Verification record. Items with `met: false` have NOT been verified; they are
+ * shown to admins as warnings. The business decides when to go live with the
+ * ADLOGGS_LIVE_ORDERS_ENABLED switch; this list does not flip it.
  */
 export const ADLOGGS_ACTIVATION_REQUIREMENTS: Readonly<Record<string, { met: boolean; label: string; scope: "ONLINE" | "COD" | "BOTH" }>> = {
   // Verified 2026-11-26 on dev.adloggs.com: one synthetic Online booking created (order_uuid + track URL +
@@ -82,7 +89,8 @@ export const ADLOGGS_ACTIVATION_REQUIREMENTS: Readonly<Record<string, { met: boo
   sellerSettlement: { met: ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED, scope: "BOTH", label: "Seller settlement for external deliveries approved, tested and enabled" },
   rtoResolution: { met: false, scope: "BOTH", label: "Operational RTO resolution process approved" },
   // Mechanism exists (secret-token URL); met only once Adloggs validates the 4 Go-Live webhook test cases.
-  statusUpdates: { met: false, scope: "BOTH", label: "Authenticated webhooks validated by Adloggs (4 Go-Live test cases)" },
+  // Adloggs issues live credentials only after validating the 4 Go-Live webhook cases; the key was received.
+  statusUpdates: { met: true, scope: "BOTH", label: "Authenticated webhooks validated by Adloggs (4 Go-Live test cases)" },
   databaseVerification: { met: false, scope: "BOTH", label: "Database and concurrency verification on a dedicated test database" },
   // COD (simultaneous launch): nothing here is assumed; each needs Adloggs' COD documentation.
   codEnabledInCode: { met: ADLOGGS_COD_ALLOWED, scope: "COD", label: "Adloggs COD gate enabled in a reviewed change (ADLOGGS_COD_ALLOWED)" },
@@ -92,10 +100,10 @@ export const ADLOGGS_ACTIVATION_REQUIREMENTS: Readonly<Record<string, { met: boo
   codRemittance: { met: false, scope: "COD", label: "COD remittance schedule, statements and deductions documented and reconciled" },
   codFailedCollection: { met: false, scope: "COD", label: "Failed and partial COD collection handling documented and implemented" },
   codRto: { met: false, scope: "COD", label: "RTO of COD shipments (no collection) handled and reconciled" },
-  codSellerSettlement: { met: false, scope: "COD", label: "Seller settlement for Adloggs COD approved and tested (never the in-house courier cash flow)" },
+  codSellerSettlement: { met: true, scope: "COD", label: "Seller settlement for Adloggs COD approved: paid after an admin confirms Adloggs remittance (never the in-house courier cash flow)" },
 };
 
-/** Labels of the activation requirements that are not met yet. */
+/** Labels of the items that have not been verified yet. */
 export function adloggsActivationBlockers(): string[] {
   return Object.values(ADLOGGS_ACTIVATION_REQUIREMENTS).filter(requirement => !requirement.met).map(requirement => requirement.label);
 }
@@ -117,6 +125,10 @@ export interface AdloggsConfig {
   statusPollingEnabled: boolean;
   cancellationWorkerEnabled: boolean;
   webhookEnabled: boolean;
+  /** The owner's go-live switch (ADLOGGS_LIVE_ORDERS_ENABLED). */
+  liveOrdersRequested: boolean;
+  /** Staging may take orders only on an explicitly non-production server (local testing). */
+  stagingOrdersAllowed: boolean;
   /** A valid ADLOGGS_WEBHOOK_TOKEN is configured (the value itself is never exposed). */
   hasWebhookToken: boolean;
   codRequested: boolean;
@@ -170,6 +182,8 @@ export function loadAdloggsConfig(env: NodeJS.ProcessEnv = process.env): Adloggs
     statusPollingEnabled: flag(env.ADLOGGS_STATUS_POLLING_ENABLED),
     cancellationWorkerEnabled: flag(env.ADLOGGS_CANCELLATION_WORKER_ENABLED),
     webhookEnabled: flag(env.ADLOGGS_WEBHOOK_ENABLED),
+    liveOrdersRequested: flag(env.ADLOGGS_LIVE_ORDERS_ENABLED),
+    stagingOrdersAllowed: env.NODE_ENV === "development" || env.NODE_ENV === "test",
     hasWebhookToken: adloggsWebhookToken(env) !== null,
     codRequested: flag(env.ADLOGGS_COD_ENABLED),
     pickupWindowMinutes,
@@ -197,8 +211,10 @@ export interface AdloggsCapabilities {
   webhookReady: boolean;
   onlinePaymentReady: boolean;
   codReady: boolean;
-  /** Whether Adloggs may take live customer orders. Always false in Phase 6. */
-  productionActivationEligible: false;
+  /** Whether Adloggs may be selected to take customer orders. */
+  productionActivationEligible: boolean;
+  /** Why Adloggs cannot take customer orders (empty when it can). */
+  liveOrderBlockers: string[];
   blockers: string[];
 }
 
@@ -214,20 +230,25 @@ export function adloggsCapabilities(config: AdloggsConfig = loadAdloggsConfig())
   else if (!config.webhookEnabled) blockers.push("Webhooks are switched off (ADLOGGS_WEBHOOK_ENABLED); status comes from polling.");
   else if (!config.hasWebhookToken) blockers.push(`Webhooks need ADLOGGS_WEBHOOK_TOKEN (at least ${ADLOGGS_WEBHOOK_TOKEN_MIN_LENGTH} URL-safe characters).`);
   if (!config.codRequested) blockers.push("Adloggs COD is switched off (ADLOGGS_COD_ENABLED).");
-  for (const missing of adloggsActivationBlockers()) blockers.push(`Live activation requires: ${missing}.`);
+  const statusReconciliationReady = apiAccessAllowed && config.statusPollingEnabled;
+  const cancellationReady = apiAccessAllowed && config.cancellationWorkerEnabled;
+  const liveOrderBlockers = adloggsLiveOrderBlockers(config, { apiAccessAllowed, bookingReady, statusReconciliationReady, cancellationReady });
+  blockers.push(...liveOrderBlockers);
+  for (const missing of adloggsActivationBlockers()) blockers.push(`Not yet verified: ${missing}.`);
   return {
     environment: config.environment,
     configured: config.environment !== null && config.hasApiKey,
     apiAccessAllowed,
     serviceabilityReady: apiAccessAllowed,
     bookingReady,
-    statusReconciliationReady: apiAccessAllowed && config.statusPollingEnabled,
-    cancellationReady: apiAccessAllowed && config.cancellationWorkerEnabled,
+    statusReconciliationReady,
+    cancellationReady,
     // Receiving webhooks needs no API key: only the switch and our own secret token.
     webhookReady: ADLOGGS_WEBHOOK_AUTH_CONTRACT_CONFIRMED && config.webhookEnabled && config.hasWebhookToken,
     onlinePaymentReady: bookingReady,
     codReady: bookingReady && config.codRequested && ADLOGGS_COD_ALLOWED,
-    productionActivationEligible: false,
+    productionActivationEligible: liveOrderBlockers.length === 0,
+    liveOrderBlockers,
     blockers: [...new Set(blockers)],
   };
 }
@@ -237,4 +258,25 @@ export function adloggsWebhookToken(env: NodeJS.ProcessEnv = process.env): strin
   const token = env.ADLOGGS_WEBHOOK_TOKEN?.trim();
   if (!token || token.length < ADLOGGS_WEBHOOK_TOKEN_MIN_LENGTH || token.length > 256 || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
   return token;
+}
+
+/**
+ * What is still missing before customer orders may be routed to Adloggs. Every
+ * item is required: without status polling or cancellation, orders could not be
+ * completed or cancelled safely.
+ */
+export function adloggsLiveOrderBlockers(config: AdloggsConfig, ready: {
+  apiAccessAllowed: boolean; bookingReady: boolean; statusReconciliationReady: boolean; cancellationReady: boolean;
+}): string[] {
+  const missing: string[] = [];
+  if (!config.liveOrdersRequested) missing.push("ADLOGGS_LIVE_ORDERS_ENABLED is not 'true' (the go-live switch).");
+  if (config.environment !== "production" && !(config.environment === "development" && config.stagingOrdersAllowed)) {
+    missing.push("ADLOGGS_ENVIRONMENT must be 'production' for customer orders on this server.");
+  }
+  if (!ready.apiAccessAllowed) missing.push("API access is not configured.");
+  if (!ready.bookingReady) missing.push("Booking worker is not ready.");
+  if (!ready.statusReconciliationReady) missing.push("Status polling is not enabled (ADLOGGS_STATUS_POLLING_ENABLED).");
+  if (!ready.cancellationReady) missing.push("Cancellation worker is not enabled (ADLOGGS_CANCELLATION_WORKER_ENABLED).");
+  if (!ADLOGGS_EXTERNAL_SETTLEMENT_ALLOWED) missing.push("Seller settlement for external deliveries is switched off.");
+  return missing;
 }

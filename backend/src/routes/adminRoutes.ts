@@ -181,6 +181,8 @@ router.post("/delivery-providers/adloggs/connectivity-test", adloggsController.t
 router.get("/delivery-providers/adloggs/wallet", adloggsController.getAdloggsWallet);
 router.get("/delivery-providers/adloggs/readiness", adloggsController.getAdloggsReadiness);
 router.get("/delivery-providers/adloggs/webhook-events", adloggsController.getAdloggsWebhookEvents);
+router.get("/delivery-providers/adloggs/cod-remittances", adloggsController.getCodRemittances);
+router.post("/orders/:id/adloggs/cod-remittance", adloggsController.confirmOrderCodRemittance);
 router.put("/delivery-providers/adloggs/sellers/:sellerId/profile", adloggsController.updateSellerProfile);
 
 // ==================== Return Request Routes ====================
