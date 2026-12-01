@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { sellingSellerClause } from "../../../utils/platformStore";
 import mongoose from "mongoose";
 import Product from "../../../models/Product";
 import Seller from "../../../models/Seller";
@@ -144,10 +145,7 @@ export const getHomemadeHub = async (req: Request, res: Response) => {
     if (sellerIds.length === 0) {
       const fallbackQuery: Record<string, unknown> = {
         status: "Approved",
-        ...(process.env.NODE_ENV !== "test" && {
-          "subscription.status": "active",
-          "subscription.endDate": { $gte: new Date() },
-        }),
+        ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
       };
       const fallbackSellers = await Seller.find(fallbackQuery).select("_id").limit(100);
       sellerIds = fallbackSellers.map((s: any) => s._id);
@@ -377,10 +375,7 @@ export const getHomemadeHub = async (req: Request, res: Response) => {
     const sellersList = await Seller.find({
       _id: { $in: distinctSellerIds },
       status: "Approved",
-      ...(process.env.NODE_ENV !== "test" && {
-        "subscription.status": "active",
-        "subscription.endDate": { $gte: new Date() },
-      }),
+      ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
     })
       .select("storeName storeDescription profile storeBanner category location rating reviewsCount city")
       .limit(8);

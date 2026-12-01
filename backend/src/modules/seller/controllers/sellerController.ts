@@ -263,6 +263,8 @@ export const updateSeller = asyncHandler(
 
     // Remove password from update data if present
     delete updateData.password;
+    // Server-managed: marks Hello Local's own store (see utils/platformStore)
+    delete updateData.isPlatformStore;
 
     // Handle location update (convert lat/lng to GeoJSON)
     if (updateData.latitude && updateData.longitude) {

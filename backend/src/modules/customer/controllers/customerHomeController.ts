@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { hasActiveSubscription, sellingSellerClause } from "../../../utils/platformStore";
 import Product from "../../../models/Product";
 import Category from "../../../models/Category";
 import SubCategory from "../../../models/SubCategory";
@@ -488,10 +489,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
         } else if (userLat === null || userLng === null) {
           const activeSellers = await Seller.find({
             status: "Approved",
-            ...(process.env.NODE_ENV !== "test" && {
-              "subscription.status": "active",
-              "subscription.endDate": { $gte: new Date() },
-            }),
+            ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
           }).select("_id").limit(100);
           if (activeSellers.length > 0) {
             totalCount = await Product.countDocuments({
@@ -638,10 +636,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
 
       const nearbySellersList = await Seller.find({
         status: "Approved",
-        ...(process.env.NODE_ENV !== "test" && {
-          "subscription.status": "active",
-          "subscription.endDate": { $gte: new Date() },
-        }),
+        ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
         $or: [
           {
             location: {
@@ -1295,8 +1290,7 @@ export const getStoreProducts = async (req: Request, res: Response) => {
       }
 
       if (seller) {
-        const sub = seller.subscription;
-        const hasActiveSub = sub && sub.status === 'active' && sub.endDate && new Date(sub.endDate) >= new Date();
+        const hasActiveSub = hasActiveSubscription(seller);
         if (seller.status !== 'Approved' || (!hasActiveSub && process.env.NODE_ENV !== 'test')) {
           return res.status(404).json({
             success: false,

@@ -1,4 +1,5 @@
 import mongoose, { ClientSession } from "mongoose";
+import { hasActiveSubscription } from "../utils/platformStore";
 import crypto from "crypto";
 import Customer from "../models/Customer";
 import Product from "../models/Product";
@@ -111,7 +112,7 @@ export async function prepareCheckout(userId: string, body: any, session?: Clien
     if (!seller || seller.status !== "Approved") orderError("A seller is not currently accepting orders.", 403);
     cartSellers.push(seller);
     const sub = seller.subscription;
-    const hasActiveSub = sub && sub.status === 'active' && sub.endDate && new Date(sub.endDate) >= new Date();
+    const hasActiveSub = hasActiveSubscription(seller);
     if (!hasActiveSub && (sub || process.env.NODE_ENV !== 'test')) {
       orderError(`${seller.storeName || 'A seller'} is not currently accepting orders due to an inactive or expired subscription.`, 403);
     }

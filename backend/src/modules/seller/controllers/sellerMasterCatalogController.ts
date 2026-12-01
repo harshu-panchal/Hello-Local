@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { hasActiveSubscription } from "../../../utils/platformStore";
 import mongoose from "mongoose";
 import Product from "../../../models/Product";
 import Category from "../../../models/Category";
@@ -21,14 +22,13 @@ import { normalizeShippingWeight, SHIPPING_WEIGHT_MESSAGE } from "../../../utils
  * Ensure seller is approved and has active subscription
  */
 async function ensureSellerApproved(sellerId: string): Promise<string | null> {
-  const seller = await Seller.findById(sellerId).select("status subscription");
+  const seller = await Seller.findById(sellerId).select("status subscription isPlatformStore");
   if (!seller) return "Seller account not found.";
   if (seller.status !== "Approved") {
     return "Your seller account is awaiting admin approval. You can add products once approved.";
   }
   const sub = seller.subscription;
-  const hasActiveSub =
-    sub && sub.status === "active" && sub.endDate && new Date(sub.endDate) >= new Date();
+  const hasActiveSub = hasActiveSubscription(seller);
   if (!hasActiveSub && (sub || process.env.NODE_ENV !== "test")) {
     return "Your store does not have an active subscription. Please subscribe to continue managing products.";
   }

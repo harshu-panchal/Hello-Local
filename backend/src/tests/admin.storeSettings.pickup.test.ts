@@ -15,11 +15,13 @@ const response = () => {
   res.json = (body: any) => { res.body = body; return res; };
   return res;
 };
-const run = async (handler: any, body: any = {}) => {
+/** Runs an Express handler and waits until it has answered (or failed). */
+const run = (handler: any, body: any = {}) => new Promise<any>((resolve, reject) => {
   const res = response();
-  await handler({ body, query: {}, params: {} }, res, (error: any) => { if (error) throw error; });
-  return res;
-};
+  const json = res.json;
+  res.json = (payload: any) => { json(payload); resolve(res); return res; };
+  handler({ body, query: {}, params: {} }, res, (error: any) => (error ? reject(error) : resolve(res)));
+});
 const adminStore = (extra: any = {}) => ({
   _id: new mongoose.Types.ObjectId(), sellerName: "Hello Local Admin", storeName: "Hello Local Admin Store",
   email: "admin-store@hellolocal.com", mobile: "9999999999", address: "Admin Store Headquarters", city: "Indore",
@@ -42,10 +44,12 @@ test("form rules: blanks are skipped, filled values must be valid", () => {
 
 test("GET returns the saved pickup details (empty strings when not set yet)", async t => {
   t.mock.method(Seller, "findOne", async () => adminStore({ pickupPincode: "452001", pickupState: "Madhya Pradesh", adloggsOrderCategory: "Grocery" }));
+  t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   const saved = (await run(getAdminStoreSettings)).body.data;
   assert.deepEqual([saved.pickupPincode, saved.pickupState, saved.adloggsOrderCategory], ["452001", "Madhya Pradesh", "Grocery"]);
   t.mock.restoreAll();
   t.mock.method(Seller, "findOne", async () => adminStore());
+  t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   const empty = (await run(getAdminStoreSettings)).body.data;
   assert.deepEqual([empty.pickupPincode, empty.pickupState, empty.adloggsOrderCategory], ["", "", ""]);
 });
@@ -54,6 +58,7 @@ test("PUT saves valid pickup details together with the rest of the store setting
   const store = adminStore();
   let update: any;
   t.mock.method(Seller, "findOne", async () => store);
+  t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   t.mock.method(Seller, "findByIdAndUpdate", async (_id: any, data: any) => { update = data; return { ...store, ...data }; });
   const res = await run(updateAdminStoreSettings, { storeName: "Hello Local Admin Store", address: "12 MG Road",
     pickupPincode: "452001", pickupState: "Madhya Pradesh", adloggsOrderCategory: "Grocery" });
@@ -66,6 +71,7 @@ test("PUT leaves pickup details unchanged when the boxes are blank (old clients 
   const store = adminStore({ pickupPincode: "452001", pickupState: "Madhya Pradesh", adloggsOrderCategory: "Grocery" });
   let update: any;
   t.mock.method(Seller, "findOne", async () => store);
+  t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   t.mock.method(Seller, "findByIdAndUpdate", async (_id: any, data: any) => { update = data; return { ...store, ...data }; });
   await run(updateAdminStoreSettings, { storeName: "Renamed", pickupPincode: "", pickupState: "", adloggsOrderCategory: "" });
   assert.equal(update.storeName, "Renamed");
@@ -76,6 +82,7 @@ test("PUT leaves pickup details unchanged when the boxes are blank (old clients 
 
 test("PUT rejects an invalid value before saving anything", async t => {
   t.mock.method(Seller, "findOne", async () => adminStore());
+  t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   const write = t.mock.method(Seller, "findByIdAndUpdate", async () => { throw new Error("must not save"); });
   const create = t.mock.method(Seller, "create", async () => { throw new Error("must not create"); });
   for (const bad of [{ pickupPincode: "123" }, { adloggsOrderCategory: "Electronics" }, { pickupState: "x".repeat(101) }]) {

@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { hasActiveSubscription, sellingSellerClause } from "../../../utils/platformStore";
 import Product from "../../../models/Product";
 import Category from "../../../models/Category";
 import SubCategory from "../../../models/SubCategory";
@@ -84,10 +85,7 @@ export const getProducts = async (req: Request, res: Response) => {
       const SellerModel = mongoose.model("Seller");
       const approvedSellers = await SellerModel.find({
         status: "Approved",
-        ...(process.env.NODE_ENV !== "test" && {
-          "subscription.status": "active",
-          "subscription.endDate": { $gte: new Date() },
-        }),
+        ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
       }).select("_id").limit(50);
       query.seller = { $in: approvedSellers.map((s: any) => s._id) };
     } else {
@@ -400,7 +398,7 @@ export const getProductById = async (req: Request, res: Response) => {
       .populate("brand", "name image")
       .populate(
         "seller",
-        "storeName city fssaiLicNo address location serviceRadiusKm status subscription"
+        "storeName city fssaiLicNo address location serviceRadiusKm status subscription isPlatformStore"
       );
 
     if (!product) {
@@ -412,8 +410,7 @@ export const getProductById = async (req: Request, res: Response) => {
 
     const sellerObj = product.seller as any;
     if (sellerObj && typeof sellerObj === "object") {
-      const sub = sellerObj.subscription;
-      const hasActiveSub = sub && sub.status === "active" && sub.endDate && new Date(sub.endDate) >= new Date();
+      const hasActiveSub = hasActiveSubscription(sellerObj);
       if (sellerObj.status && (sellerObj.status !== "Approved" || (!hasActiveSub && process.env.NODE_ENV !== "test"))) {
         return res.status(404).json({
           success: false,

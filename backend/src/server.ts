@@ -14,6 +14,7 @@ import { ensureDefaultAdmin } from "./utils/ensureDefaultAdmin";
 import { seedHeaderCategories } from "./utils/seedHeaderCategories";
 import { seedStandardTaxes } from "./utils/seedStandardTaxes";
 import { ensureSubscriptionHealth } from "./utils/ensureSubscriptionHealth";
+import { ensurePlatformStoreFlag } from "./utils/platformStore";
 import { initializeSocket } from "./socket/socketService";
 import { initializeFirebaseAdmin } from "./services/firebaseAdmin";
 
@@ -209,6 +210,7 @@ async function startServer() {
   await seedHeaderCategories();
   await seedStandardTaxes();
   await ensureSubscriptionHealth();
+  await ensurePlatformStoreFlag();
 
   // Initialize Firebase Admin SDK for push notifications
   initializeFirebaseAdmin();

@@ -131,8 +131,6 @@ export default function AdminManageSellerList() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isUpdatingRadius, setIsUpdatingRadius] = useState(false);
   const [newRadius, setNewRadius] = useState<number>(10);
-  const [isUpdatingCommission, setIsUpdatingCommission] = useState(false);
-  const [newCommission, setNewCommission] = useState<number>(0);
 
   // Deletion Modal
   const [deleteTarget, setDeleteTarget] = useState<Seller | null>(null);
@@ -267,10 +265,6 @@ export default function AdminManageSellerList() {
           aValue = a.balance;
           bValue = b.balance;
           break;
-        case "commission":
-          aValue = a.commission;
-          bValue = b.commission;
-          break;
         case "status":
           aValue = a.status;
           bValue = b.status;
@@ -297,7 +291,7 @@ export default function AdminManageSellerList() {
       return;
     }
 
-    const headers = ["Id", "Seller Name", "Store Name", "Phone", "Email", "Balance", "Commission (%)", "Status"];
+    const headers = ["Id", "Seller Name", "Store Name", "Phone", "Email", "Balance", "Status"];
     const csvContent = [
       headers.join(","),
       ...sortedSellers.map((seller) =>
@@ -308,7 +302,6 @@ export default function AdminManageSellerList() {
           `"${seller.phone || ""}"`,
           `"${seller.email || ""}"`,
           seller.balance,
-          seller.commission,
           seller.status,
         ].join(",")
       ),
@@ -331,35 +324,7 @@ export default function AdminManageSellerList() {
     if (seller) {
       setEditingSeller(seller);
       setNewRadius(seller.serviceRadiusKm || 10);
-      setNewCommission(seller.commission || 0);
       setIsEditModalOpen(true);
-    }
-  };
-
-  const handleUpdateCommission = async () => {
-    if (!editingSeller) return;
-
-    try {
-      setIsUpdatingCommission(true);
-      const commVal = Math.max(0, Math.min(100, Number(newCommission) || 0));
-      const response = await updateSeller(editingSeller._id, {
-        commission: commVal,
-        commissionRate: commVal,
-      });
-      if (response.success) {
-        setEditingSeller({ ...editingSeller, commission: commVal });
-        setSellers((prev) =>
-          prev.map((s) => (s._id === editingSeller._id ? { ...s, commission: commVal } : s))
-        );
-        showToast(`Platform commission updated to ${commVal}%`, "success");
-      } else {
-        showToast(response.message || "Failed to update commission", "error");
-      }
-    } catch (error: any) {
-      console.error("Error updating commission:", error);
-      showToast(error.response?.data?.message || "Failed to update commission", "error");
-    } finally {
-      setIsUpdatingCommission(false);
     }
   };
 
@@ -628,15 +593,6 @@ export default function AdminManageSellerList() {
                     <span className="text-neutral-400">{sortColumn === "balance" ? (sortDirection === "asc" ? "▲" : "▼") : "↕"}</span>
                   </div>
                 </th>
-                <th
-                  className="py-3 px-3 cursor-pointer hover:bg-neutral-200/60 transition-colors w-24 text-center"
-                  onClick={() => handleSort("commission")}
-                >
-                  <div className="flex items-center justify-center gap-1">
-                    <span>Comm (%)</span>
-                    <span className="text-neutral-400">{sortColumn === "commission" ? (sortDirection === "asc" ? "▲" : "▼") : "↕"}</span>
-                  </div>
-                </th>
                 <th className="py-3 px-3 w-28 text-center">Categories</th>
                 <th className="py-3 px-3 w-32 text-center">Subscription</th>
                 <th
@@ -660,7 +616,6 @@ export default function AdminManageSellerList() {
                     <td className="py-3.5 px-4"><div className="h-4 bg-neutral-200 rounded w-36" /></td>
                     <td className="py-3.5 px-3"><div className="h-9 w-9 bg-neutral-200 rounded mx-auto" /></td>
                     <td className="py-3.5 px-3"><div className="h-4 bg-neutral-200 rounded w-16 ml-auto" /></td>
-                    <td className="py-3.5 px-3"><div className="h-4 bg-neutral-200 rounded w-10 mx-auto" /></td>
                     <td className="py-3.5 px-3"><div className="h-6 bg-neutral-200 rounded w-18 mx-auto" /></td>
                     <td className="py-3.5 px-3"><div className="h-5 bg-neutral-200 rounded w-20 mx-auto" /></td>
                     <td className="py-3.5 px-3"><div className="h-5 bg-neutral-200 rounded-full w-20 mx-auto" /></td>
@@ -669,7 +624,7 @@ export default function AdminManageSellerList() {
                 ))
               ) : error ? (
                 <tr>
-                  <td colSpan={10} className="py-10 px-4 text-center">
+                  <td colSpan={9} className="py-10 px-4 text-center">
                     <p className="text-sm font-bold text-red-600 mb-2">{error}</p>
                     <button
                       type="button"
@@ -728,9 +683,6 @@ export default function AdminManageSellerList() {
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-neutral-800">
                       ₹{seller.balance.toFixed(2)}
-                    </td>
-                    <td className="py-3 px-3 text-center font-mono font-semibold text-neutral-700">
-                      {seller.commission.toFixed(1)}%
                     </td>
                     <td className="py-3 px-3 text-center">
                       <button
@@ -1066,38 +1018,6 @@ export default function AdminManageSellerList() {
                   <div>
                     <label className="text-[11px] text-neutral-500 font-semibold">Primary Category</label>
                     <p className="font-bold text-neutral-900 mt-0.5">{editingSeller.category || "General"}</p>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-neutral-500 font-semibold block mb-1">
-                      Platform Commission (%)
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <div className="relative flex-1">
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.1"
-                          value={newCommission}
-                          onChange={(e) => setNewCommission(Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)))}
-                          className="w-full pl-2.5 pr-6 py-1 border border-neutral-300 rounded-lg text-xs font-bold bg-white text-neutral-900 focus:ring-2 focus:ring-rose-600/20 focus:border-rose-600 outline-none"
-                          placeholder="e.g. 10"
-                        />
-                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-xs">%</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleUpdateCommission}
-                        disabled={isUpdatingCommission || newCommission === editingSeller.commission}
-                        className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-colors min-h-[28px] whitespace-nowrap"
-                        title="Save Commission"
-                      >
-                        {isUpdatingCommission ? "..." : "Save"}
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-neutral-400 mt-0.5">
-                      Overrides global rate (0 = use global)
-                    </p>
                   </div>
                 </div>
               </div>

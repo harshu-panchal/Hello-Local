@@ -4,6 +4,7 @@ import AppSettings from "../../../models/AppSettings";
 import PaymentMethod from "../../../models/PaymentMethod";
 import Seller from "../../../models/Seller";
 import { pickupFieldsFromForm } from "../../../services/adloggs/adloggsAdminService";
+import { findAdminStore } from "../../../utils/platformStore";
 import {
   getInHouseDeliveryStatus,
   setInHouseDeliveryEnabled,
@@ -328,16 +329,14 @@ export const updateSMSGatewaySettings = asyncHandler(
  */
 export const getAdminStoreSettings = asyncHandler(
   async (_req: Request, res: Response) => {
-    let adminSeller = await Seller.findOne({
-      $or: [
-        { email: "admin-store@hellolocal.com" },
-        { mobile: "9999999999" },
-        { category: "Admin" },
-      ],
-    });
+    let adminSeller = await findAdminStore();
+    if (adminSeller && (adminSeller as any).isPlatformStore !== true) {
+      await Seller.updateOne({ _id: adminSeller._id }, { $set: { isPlatformStore: true } });
+    }
 
     if (!adminSeller) {
       adminSeller = await Seller.create({
+        isPlatformStore: true,
         sellerName: "Hello Local Admin",
         storeName: "Hello Local Admin Store",
         email: "admin-store@hellolocal.com",
@@ -419,15 +418,9 @@ export const updateAdminStoreSettings = asyncHandler(
       return res.status(400).json({ success: false, message: pickup.message });
     }
 
-    let adminSeller = await Seller.findOne({
-      $or: [
-        { email: "admin-store@hellolocal.com" },
-        { mobile: "9999999999" },
-        { category: "Admin" },
-      ],
-    });
+    let adminSeller = await findAdminStore();
 
-    const updateData: any = {};
+    const updateData: any = { isPlatformStore: true };
     if (sellerName !== undefined) updateData.sellerName = String(sellerName).trim();
     if (storeName !== undefined) updateData.storeName = String(storeName).trim();
     if (email !== undefined) updateData.email = String(email).trim().toLowerCase();
@@ -458,6 +451,7 @@ export const updateAdminStoreSettings = asyncHandler(
 
     if (!adminSeller) {
       adminSeller = await Seller.create({
+        isPlatformStore: true,
         sellerName: updateData.sellerName || "Hello Local Admin",
         storeName: updateData.storeName || "Hello Local Admin Store",
         email: updateData.email || "admin-store@hellolocal.com",

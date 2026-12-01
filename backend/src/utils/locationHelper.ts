@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { sellingSellerClause } from "./platformStore";
 import Seller from "../models/Seller";
 
 /**
@@ -63,10 +64,7 @@ export async function findSellersWithinRange(
 
     const query: Record<string, unknown> = {
       status: "Approved",
-      ...(process.env.NODE_ENV !== "test" && {
-        "subscription.status": "active",
-        "subscription.endDate": { $gte: new Date() },
-      }),
+      ...(process.env.NODE_ENV !== "test" && { $and: [sellingSellerClause()] }),
     };
 
     const sellers = await Seller.find({

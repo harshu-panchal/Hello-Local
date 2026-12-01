@@ -85,6 +85,9 @@ export interface ISeller extends Document {
     paymentDate?: Date;
   };
 
+  /** Hello Local's own admin store: never needs a subscription. Set by the server only. */
+  isPlatformStore?: boolean;
+
   // Status
   status: 'Approved' | 'Pending' | 'Rejected';
   firstApprovedAt?: Date;
@@ -245,6 +248,10 @@ const SellerSchema = new Schema<ISeller>(
       trim: true,
       maxlength: 100,
     },
+    isPlatformStore: {
+      type: Boolean,
+    },
+
     adloggsOrderCategory: {
       type: String,
       enum: ['Food and Beverage', 'Grocery'],
