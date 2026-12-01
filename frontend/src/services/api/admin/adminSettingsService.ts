@@ -283,6 +283,9 @@ export interface AdminStoreSettings {
   longitude: number;
   serviceRadiusKm: number;
   status?: string;
+  pickupPincode?: string;
+  pickupState?: string;
+  adloggsOrderCategory?: string;
 }
 
 export interface UpdateAdminStoreSettingsData {
@@ -297,6 +300,9 @@ export interface UpdateAdminStoreSettingsData {
   latitude?: number;
   longitude?: number;
   serviceRadiusKm?: number;
+  pickupPincode?: string;
+  pickupState?: string;
+  adloggsOrderCategory?: string;
 }
 
 /**

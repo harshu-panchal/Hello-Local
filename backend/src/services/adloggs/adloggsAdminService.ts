@@ -62,6 +62,31 @@ export async function checkAdloggsWallet(client = new AdloggsClient(), now = new
 }
 
 /**
+ * Pickup fields from a settings form. Blank values are skipped (left unchanged);
+ * filled values must be valid. Returns the fields to save, or an error message.
+ */
+export function pickupFieldsFromForm(input: { pickupPincode?: unknown; pickupState?: unknown; adloggsOrderCategory?: unknown }):
+  { ok: true; set: Record<string, string> } | { ok: false; message: string } {
+  const set: Record<string, string> = {};
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : value == null ? "" : null);
+  const pincode = text(input.pickupPincode), state = text(input.pickupState), category = text(input.adloggsOrderCategory);
+  if (pincode === null || state === null || category === null) return { ok: false, message: "Pickup details must be text." };
+  if (pincode) {
+    if (!/^[1-9][0-9]{5}$/.test(pincode)) return { ok: false, message: "Pickup pincode must be a 6-digit Indian pincode." };
+    set.pickupPincode = pincode;
+  }
+  if (state) {
+    if (state.length > 100) return { ok: false, message: "Pickup state must be at most 100 characters." };
+    set.pickupState = state;
+  }
+  if (category) {
+    if (!(ADLOGGS_ORDER_CATEGORIES as readonly string[]).includes(category)) return { ok: false, message: `Goods category must be one of: ${ADLOGGS_ORDER_CATEGORIES.join(", ")}.` };
+    set.adloggsOrderCategory = category;
+  }
+  return { ok: true, set };
+}
+
+/**
  * Admin sets a seller's Adloggs pickup profile from verified information.
  * Validated strictly; nothing is inferred.
  */

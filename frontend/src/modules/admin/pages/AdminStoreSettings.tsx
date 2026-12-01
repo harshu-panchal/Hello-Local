@@ -7,6 +7,9 @@ import {
 } from "../../../services/api/admin/adminSettingsService";
 import SellerServiceMap from "../components/SellerServiceMap";
 
+// Same rule the server applies to delivery-partner pickup pincodes.
+const PINCODE_PATTERN = /^[1-9][0-9]{5}$/;
+
 export default function AdminStoreSettings() {
   const { showToast } = useToast();
 
@@ -27,6 +30,10 @@ export default function AdminStoreSettings() {
   const [longitude, setLongitude] = useState<number>(72.8777);
   const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(10);
   const [storeId, setStoreId] = useState<string>("");
+  // Pickup details for the delivery partner (Adloggs)
+  const [pickupPincode, setPickupPincode] = useState("");
+  const [pickupState, setPickupState] = useState("");
+  const [adloggsOrderCategory, setAdloggsOrderCategory] = useState("");
 
   useEffect(() => {
     fetchSettings();
@@ -47,6 +54,9 @@ export default function AdminStoreSettings() {
         setCity(d.city || "");
         setServiceableArea(d.serviceableArea || "");
         setSearchLocation(d.searchLocation || "");
+        setPickupPincode(d.pickupPincode || "");
+        setPickupState(d.pickupState || "");
+        setAdloggsOrderCategory(d.adloggsOrderCategory || "");
         setLatitude(typeof d.latitude === "number" ? d.latitude : 19.076);
         setLongitude(typeof d.longitude === "number" ? d.longitude : 72.8777);
         setServiceRadiusKm(
@@ -66,6 +76,11 @@ export default function AdminStoreSettings() {
 
     if (!storeName.trim()) {
       showToast("Store name is required", "error");
+      return;
+    }
+
+    if (pickupPincode && !PINCODE_PATTERN.test(pickupPincode)) {
+      showToast("Pickup pincode must be a 6-digit pincode", "error");
       return;
     }
 
@@ -93,6 +108,9 @@ export default function AdminStoreSettings() {
         latitude,
         longitude,
         serviceRadiusKm,
+        pickupPincode: pickupPincode.trim(),
+        pickupState: pickupState.trim(),
+        adloggsOrderCategory,
       });
 
       if (res.success) {
@@ -397,6 +415,62 @@ export default function AdminStoreSettings() {
                     placeholder="e.g. Near Vashi Railway Station"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 transition-all font-medium"
                   />
+                </div>
+
+                <div className="pt-4 border-t border-neutral-100">
+                  <p className="text-xs font-bold text-neutral-800 uppercase tracking-wider">
+                    Pickup details for delivery partner
+                  </p>
+                  <p className="text-xs text-neutral-500 mt-0.5 mb-3">
+                    Needed for the delivery partner to collect admin catalog orders from this store.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-700 mb-1.5 uppercase tracking-wider">
+                        Pickup Pincode
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={pickupPincode}
+                        onChange={(e) => setPickupPincode(e.target.value.replace(/\D/g, ""))}
+                        placeholder="e.g. 452001"
+                        aria-invalid={!!pickupPincode && !PINCODE_PATTERN.test(pickupPincode)}
+                        className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 transition-all font-medium"
+                      />
+                      {!!pickupPincode && !PINCODE_PATTERN.test(pickupPincode) && (
+                        <p className="mt-1 text-[11px] text-red-600">Enter a 6-digit pincode.</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-700 mb-1.5 uppercase tracking-wider">
+                        Pickup State
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={pickupState}
+                        onChange={(e) => setPickupState(e.target.value)}
+                        placeholder="e.g. Madhya Pradesh"
+                        className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 transition-all font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-700 mb-1.5 uppercase tracking-wider">
+                        Goods Category
+                      </label>
+                      <select
+                        value={adloggsOrderCategory}
+                        onChange={(e) => setAdloggsOrderCategory(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 transition-all font-medium bg-white"
+                      >
+                        <option value="">Select…</option>
+                        <option value="Grocery">Grocery</option>
+                        <option value="Food and Beverage">Food and Beverage</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

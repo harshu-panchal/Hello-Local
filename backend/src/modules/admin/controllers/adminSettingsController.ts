@@ -3,6 +3,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import AppSettings from "../../../models/AppSettings";
 import PaymentMethod from "../../../models/PaymentMethod";
 import Seller from "../../../models/Seller";
+import { pickupFieldsFromForm } from "../../../services/adloggs/adloggsAdminService";
 import {
   getInHouseDeliveryStatus,
   setInHouseDeliveryEnabled,
@@ -382,6 +383,9 @@ export const getAdminStoreSettings = asyncHandler(
         longitude: lng,
         serviceRadiusKm: adminSeller.serviceRadiusKm ?? 10,
         status: adminSeller.status,
+        pickupPincode: adminSeller.pickupPincode || "",
+        pickupState: adminSeller.pickupState || "",
+        adloggsOrderCategory: adminSeller.adloggsOrderCategory || "",
       },
     });
   }
@@ -404,7 +408,16 @@ export const updateAdminStoreSettings = asyncHandler(
       latitude,
       longitude,
       serviceRadiusKm,
+      pickupPincode,
+      pickupState,
+      adloggsOrderCategory,
     } = req.body;
+
+    // Delivery-partner pickup details: blank = unchanged, filled = must be valid.
+    const pickup = pickupFieldsFromForm({ pickupPincode, pickupState, adloggsOrderCategory });
+    if (!pickup.ok) {
+      return res.status(400).json({ success: false, message: pickup.message });
+    }
 
     let adminSeller = await Seller.findOne({
       $or: [
@@ -424,6 +437,7 @@ export const updateAdminStoreSettings = asyncHandler(
     if (serviceableArea !== undefined) updateData.serviceableArea = String(serviceableArea).trim();
     if (searchLocation !== undefined) updateData.searchLocation = String(searchLocation).trim();
     if (serviceRadiusKm !== undefined) updateData.serviceRadiusKm = Math.max(0.1, Number(serviceRadiusKm) || 10);
+    Object.assign(updateData, pickup.set);
 
     // Update coordinates if provided
     if (
@@ -462,6 +476,7 @@ export const updateAdminStoreSettings = asyncHandler(
           coordinates: [72.8777, 19.076],
         },
         serviceRadiusKm: updateData.serviceRadiusKm ?? 10,
+        ...pickup.set,
       });
     } else {
       adminSeller = await Seller.findByIdAndUpdate(adminSeller._id, updateData, {
@@ -494,6 +509,9 @@ export const updateAdminStoreSettings = asyncHandler(
         longitude: lng,
         serviceRadiusKm: adminSeller?.serviceRadiusKm,
         status: adminSeller?.status,
+        pickupPincode: adminSeller?.pickupPincode || "",
+        pickupState: adminSeller?.pickupState || "",
+        adloggsOrderCategory: adminSeller?.adloggsOrderCategory || "",
       },
     });
   }
