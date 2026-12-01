@@ -2,11 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLocation } from '../../../hooks/useLocation';
 import { useToast } from '../../../context/ToastContext';
+import NotificationBell from '../../../components/NotificationBell';
 import {
   LocationPinIcon,
   SearchIcon,
   MicIcon,
-  BellIcon,
   StorefrontIcon,
   MapPlaceIcon,
   ChevronRightIcon,
@@ -131,15 +131,7 @@ export default function UserTopHeader({ onLocationClick, onPlaceClick }: UserTop
           </div>
 
           {/* Notification Bell */}
-          <button
-            type="button"
-            onClick={() => navigate('/account')}
-            className="relative w-9 h-9 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-center text-slate-700 shadow-2xs active:scale-95 transition-all flex-shrink-0"
-            aria-label="Notifications"
-          >
-            <BellIcon size={17} className="text-slate-700" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FF2E7A] ring-2 ring-white" />
-          </button>
+          <NotificationBell />
         </div>
 
         {/* SEARCH BAR — Shared between Mobile and Desktop with polished pill styling */}

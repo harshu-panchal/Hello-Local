@@ -37,6 +37,9 @@ export interface INotification extends Document {
   // Created By
   createdBy?: mongoose.Types.ObjectId;
 
+  /** "customerPush": in-app copy of an automatic push to a customer (hidden from the admin list). */
+  origin?: "customerPush";
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -118,6 +121,11 @@ const NotificationSchema = new Schema<INotification>(
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "Admin",
+    },
+
+    origin: {
+      type: String,
+      enum: ["customerPush"],
     },
   },
   {

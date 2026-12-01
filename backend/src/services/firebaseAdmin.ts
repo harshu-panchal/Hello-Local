@@ -139,6 +139,14 @@ export async function sendNotificationToUser(
     includeMobile: boolean = true
 ): Promise<any> {
     try {
+        // Keep an in-app copy for the customer's notification inbox, even when the
+        // customer has no device registered. Best effort: never delays or fails the push.
+        if (userType === 'Customer') {
+            void import('./customerNotificationService')
+                .then(service => service.recordCustomerPush(userId, payload))
+                .catch(error => console.error('Could not save customer notification:', error?.message));
+        }
+
         // Dynamically import the appropriate model
         let UserModel: any;
         switch (userType) {

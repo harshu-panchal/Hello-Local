@@ -69,7 +69,8 @@ export const getNotifications = asyncHandler(
       search,
     } = req.query;
 
-    const query: any = {};
+    // Automatic in-app copies of customer pushes are not admin-managed notifications.
+    const query: any = { origin: { $ne: "customerPush" } };
 
     if (recipientType && recipientType !== "All") query.recipientType = recipientType;
     if (recipientId) query.recipientId = recipientId;

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as customerController from "../modules/customer/controllers/customerController";
+import * as customerNotificationController from "../modules/customer/controllers/customerNotificationController";
 import { authenticate, requireUserType } from "../middleware/auth";
 
 const router = Router();
@@ -18,6 +19,12 @@ router.post("/location", customerController.updateLocation);
 
 // Get customer location (protected route)
 router.get("/location", customerController.getLocation);
+
+// In-app notification inbox (protected; always scoped to the signed-in customer)
+router.get("/notifications", customerNotificationController.getNotifications);
+router.get("/notifications/unread-count", customerNotificationController.getUnread);
+router.patch("/notifications/read-all", customerNotificationController.markAllNotificationsRead);
+router.patch("/notifications/:id/read", customerNotificationController.markNotificationRead);
 
 // Delete customer account (protected route)
 router.delete("/account", customerController.deleteAccount);

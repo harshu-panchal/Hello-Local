@@ -37,6 +37,7 @@ const Orders = lazy(() => import("./modules/user/Orders"));
 const OrderDetail = lazy(() => import("./modules/user/OrderDetail"));
 const OrderAgain = lazy(() => import("./modules/user/OrderAgain"));
 const Account = lazy(() => import("./modules/user/Account"));
+const Notifications = lazy(() => import("./modules/user/Notifications"));
 const Categories = lazy(() => import("./modules/user/Categories"));
 const Category = lazy(() => import("./modules/user/Category"));
 const Invoice = lazy(() => import("./modules/user/Invoice"));
@@ -473,6 +474,7 @@ function App() {
                                 <Route path="orders/:id" element={<RequireCustomer><OrderDetail /></RequireCustomer>} />
                                 <Route path="order-again" element={<RequireCustomer><OrderAgain /></RequireCustomer>} />
                                 <Route path="account" element={<RequireCustomer><Account /></RequireCustomer>} />
+                                <Route path="notifications" element={<RequireCustomer><Notifications /></RequireCustomer>} />
                                 <Route path="about-us" element={<AboutUs />} />
                                 <Route path="faq" element={<FAQ />} />
                                 <Route path="support" element={<UserSupport />} />

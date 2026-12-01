@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import FloatingCartPill from './FloatingCartPill';
+import NotificationBell from './NotificationBell';
 import AdPopupAutoWidget from '../modules/user/components/AdPopupAutoWidget';
 import { useLocation as useLocationContext } from '../hooks/useLocation';
 import LocationPermissionRequest from './LocationPermissionRequest';
@@ -297,6 +298,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 <ProfileNavIcon size={18} className={isActive('/account') ? 'text-[#FF2E7A]' : 'text-slate-500'} />
                 <span>Profile</span>
               </Link>
+
+              <NotificationBell className="ml-1" />
             </div>
             </div>
           </nav>
