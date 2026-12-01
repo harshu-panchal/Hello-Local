@@ -2,7 +2,9 @@ import api from "../config";
 
 export type ShipmentFilter =
   | "all" | "preparing" | "ready" | "picked_up" | "delivered" | "cancelled" | "returned" | "awaiting_booking" | "attention"
-  | "booking_in_flight" | "booking_unknown" | "booking_confirmed" | "cancellation_pending" | "return_to_origin";
+  | "booking_in_flight" | "booking_unknown" | "booking_confirmed" | "cancellation_pending" | "return_to_origin"
+  // Simple Delivery Partner tabs
+  | "needs_action" | "on_the_way" | "closed";
 
 export type OperationalState =
   | "WAITING_FOR_SELLER" | "WAITING_FOR_PICKUP" | "WAITING_FOR_BOOKING_INTEGRATION" | "IN_TRANSIT"
@@ -29,6 +31,12 @@ export interface AdminShipmentRow {
     orderUuid: string | null; partnerOrderId: string | null; providerStatus: string | null; providerStatusLabel: string | null;
     lastStatusSyncAt: string | null; riderName: string | null; cancellation: string | null; returnToOrigin: string | null;
     outcomeUnknown: boolean; estimatedProviderCost: number | null; providerBookingFee: number | null;
+    bookedAt?: string | null;
+    /** Cash the rider collects for this shipment (COD), when known. */
+    codAmount?: number | null;
+    /** Adloggs tracking page (https only). */
+    trackUrl?: string | null;
+    providerEvents?: { status: string; label: string; at: string }[];
     /** A rebooking request is waiting for a second admin's approval. */
     rebookRequested: boolean;
     /** How the recorded order_uuid was proven to belong to this shipment. */
@@ -46,6 +54,8 @@ export interface AdminShipmentRow {
   syncPending: boolean;
   missingOrder: boolean;
   operationalState: OperationalState;
+  statusChangedAt?: string | null;
+  timeline?: { status: string; label: string; at: string }[];
   createdAt: string;
 }
 
@@ -72,7 +82,7 @@ export interface ShipmentExceptions {
   };
 }
 
-export const getAdminShipments = async (params: { filter: ShipmentFilter; page: number; limit: number }): Promise<ShipmentListResponse> => {
+export const getAdminShipments = async (params: { filter: ShipmentFilter; page: number; limit: number; q?: string }): Promise<ShipmentListResponse> => {
   const response = await api.get<ShipmentListResponse>("/admin/shipments", { params });
   return response.data;
 };

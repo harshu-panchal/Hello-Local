@@ -177,6 +177,9 @@ router.get("/shipments/:id/adloggs/rto-preview", adloggsController.getRtoPreview
 
 // ==================== Adloggs (admin-only; no secrets returned, no bookings made) ====================
 router.get("/delivery-providers/adloggs", adloggsController.getAdloggsStatus);
+router.get("/delivery-providers/adloggs/overview", adloggsController.getOverview);
+router.get("/delivery-providers/adloggs/products-missing-weight", adloggsController.getProductsMissingWeight);
+router.put("/delivery-providers/adloggs/products/:productId/weight", adloggsController.updateProductWeight);
 router.post("/delivery-providers/adloggs/connectivity-test", adloggsController.testAdloggsConnectivity);
 router.get("/delivery-providers/adloggs/wallet", adloggsController.getAdloggsWallet);
 router.get("/delivery-providers/adloggs/readiness", adloggsController.getAdloggsReadiness);

@@ -1,12 +1,30 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import { getAdloggsAdminStatus, checkAdloggsWallet, updateSellerAdloggsProfile, getAdloggsDataReadiness, listRecentAdloggsWebhookEvents } from "../../../services/adloggs/adloggsAdminService";
+import { getAdloggsAdminStatus, checkAdloggsWallet, updateSellerAdloggsProfile, getAdloggsDataReadiness, listRecentAdloggsWebhookEvents,
+  listProductsMissingWeight, setProductShippingWeight } from "../../../services/adloggs/adloggsAdminService";
+import { getAdloggsOverview } from "../../../services/adloggs/adloggsOverviewService";
 import { resolveUnknownBookingOutcome, UNKNOWN_OUTCOME_ACTIONS } from "../../../services/adloggs/adloggsBookingService";
 import { handleExternalCancellation, PROVIDER_CANCELLATION_ACTIONS, getRtoResolutionPreview } from "../../../services/adloggs/adloggsCancellationWorkflow";
 import { processOrderEffects, runOrderEffects } from "../../../services/orderEffectService";
 import { listPendingCodRemittances, confirmCodRemittance } from "../../../services/adloggs/adloggsCodSettlementService";
 
 /** Admin-only Adloggs endpoints (mounted behind the Admin router guard). No secrets are ever returned. */
+
+/** GET /admin/delivery-providers/adloggs/overview — counts for the Delivery Partner overview (read-only, no provider calls). */
+export const getOverview = asyncHandler(async (_req: Request, res: Response) => {
+  return res.status(200).json({ success: true, data: await getAdloggsOverview() });
+});
+
+/** GET /admin/delivery-providers/adloggs/products-missing-weight */
+export const getProductsMissingWeight = asyncHandler(async (_req: Request, res: Response) => {
+  return res.status(200).json({ success: true, data: await listProductsMissingWeight() });
+});
+
+/** PUT /admin/delivery-providers/adloggs/products/:productId/weight  body: { shippingWeightKg } */
+export const updateProductWeight = asyncHandler(async (req: Request, res: Response) => {
+  const result = await setProductShippingWeight(req.params.productId, req.body?.shippingWeightKg);
+  return res.status(result.ok ? 200 : result.status ?? 400).json({ success: result.ok, message: result.message });
+});
 
 /** GET /admin/delivery-providers/adloggs */
 export const getAdloggsStatus = asyncHandler(async (_req: Request, res: Response) => {

@@ -67,25 +67,35 @@ function RemittanceRow({ row, onConfirmed }: { row: CodRemittanceRow; onConfirme
  * Delivery-partner COD: sellers are paid only after an admin confirms the
  * partner has sent the money. Hidden while nothing is waiting.
  */
-export default function CodRemittanceCard() {
+export default function CodRemittanceCard({ alwaysShow = false, onChanged }: { alwaysShow?: boolean; onChanged?: () => void } = {}) {
   const [rows, setRows] = useState<CodRemittanceRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const load = useCallback(async () => {
     try {
       const response = await getCodRemittances();
       setRows(response.data ?? []);
     } catch {
       setRows([]);
+    } finally {
+      setLoaded(true);
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  if (!rows.length) return null;
+  if (!rows.length) {
+    if (!alwaysShow) return null;
+    return (
+      <section className="rounded-2xl border border-neutral-200/80 bg-white p-4 shadow-sm">
+        <p className="text-sm text-neutral-600">{loaded ? "No cash is waiting: every Adloggs COD order is confirmed as received. 🎉" : "Loading…"}</p>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="cod-remittance-heading" className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
       <h2 id="cod-remittance-heading" className="text-sm font-bold text-neutral-900">Cash on delivery: waiting for the delivery partner's payment ({rows.length})</h2>
       <p className="text-xs text-neutral-500">Check your bank or the Adloggs COD Settlement page first. Sellers are paid only after you confirm.</p>
       <ul className="mt-3 space-y-2">
-        {rows.map(row => <RemittanceRow key={row.orderId} row={row} onConfirmed={() => void load()} />)}
+        {rows.map(row => <RemittanceRow key={row.orderId} row={row} onConfirmed={() => { void load(); onChanged?.(); }} />)}
       </ul>
     </section>
   );

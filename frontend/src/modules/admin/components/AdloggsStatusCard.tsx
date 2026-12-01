@@ -10,6 +10,7 @@ import {
   type AdloggsWallet,
 } from "../../../services/api/admin/adminAdloggsService";
 import { useToast } from "../../../context/ToastContext";
+import { splitBlockers } from "../pages/deliveryPartner/deliveryPartnerUi";
 
 const CAPABILITY_ROWS: { key: keyof AdloggsAdminStatus["capabilities"]; label: string }[] = [
   { key: "configured", label: "Integration configured" },
@@ -185,14 +186,25 @@ export default function AdloggsStatusCard() {
               )}
             </details>
           )}
-          {!!status.capabilities.blockers.length && (
-            <details className="mt-3 text-xs text-neutral-700">
-              <summary className="cursor-pointer font-semibold">Open items and warnings ({status.capabilities.blockers.length})</summary>
-              <ul className="mt-1 list-disc pl-4 space-y-0.5">
-                {status.capabilities.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}
-              </ul>
-            </details>
-          )}
+          {(() => {
+            const { action, info } = splitBlockers(status.capabilities.blockers);
+            return (
+              <>
+                {!!action.length && (
+                  <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+                    <p className="font-semibold">Needs action ({action.length})</p>
+                    <ul className="mt-1 list-disc pl-4 space-y-0.5">{action.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>
+                  </div>
+                )}
+                {!!info.length && (
+                  <details className="mt-3 text-xs text-neutral-500">
+                    <summary className="cursor-pointer font-semibold">For information ({info.length})</summary>
+                    <ul className="mt-1 list-disc pl-4 space-y-0.5">{info.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>
+                  </details>
+                )}
+              </>
+            );
+          })()}
         </>
       ) : null}
     </section>

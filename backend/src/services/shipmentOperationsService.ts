@@ -25,6 +25,8 @@ export function providerContactState(state?: string): false | "POSSIBLY" | true 
 export const SHIPMENT_FILTERS = [
   "all", "preparing", "ready", "picked_up", "delivered", "cancelled", "returned", "awaiting_booking", "attention",
   "booking_in_flight", "booking_unknown", "booking_confirmed", "cancellation_pending", "return_to_origin",
+  // Simple tabs for the Delivery Partner screens
+  "needs_action", "on_the_way", "closed",
 ] as const;
 export type ShipmentFilter = (typeof SHIPMENT_FILTERS)[number];
 export const MAX_PAGE_SIZE = 100;
@@ -34,15 +36,48 @@ export class ShipmentOperationsError extends Error {
   constructor(message: string, readonly statusCode = 400) { super(message); }
 }
 
-export function parseListQuery(query: any): { filter: ShipmentFilter; page: number; limit: number } {
+export const MAX_SEARCH_LENGTH = 40;
+
+export function parseListQuery(query: any): { filter: ShipmentFilter; page: number; limit: number; q?: string } {
   const filter = (query.filter ?? "all") as ShipmentFilter;
   if (!SHIPMENT_FILTERS.includes(filter)) throw new ShipmentOperationsError(`Unknown filter. Valid filters: ${SHIPMENT_FILTERS.join(", ")}.`);
   const page = query.page === undefined ? 1 : Number(query.page);
   const limit = query.limit === undefined ? 20 : Number(query.limit);
   if (!Number.isInteger(page) || page < 1 || page > 10000) throw new ShipmentOperationsError("page must be a whole number from 1 to 10000.");
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) throw new ShipmentOperationsError(`limit must be a whole number from 1 to ${MAX_PAGE_SIZE}.`);
-  return { filter, page, limit };
+  if (query.q !== undefined && typeof query.q !== "string") throw new ShipmentOperationsError("q must be text.");
+  const q = typeof query.q === "string" ? query.q.trim() : "";
+  if (q.length > MAX_SEARCH_LENGTH) throw new ShipmentOperationsError(`Search text must be at most ${MAX_SEARCH_LENGTH} characters.`);
+  return q ? { filter, page, limit, q } : { filter, page, limit };
 }
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Order/shipment number search (starts-with, case-insensitive). */
+async function searchQuery(q: string): Promise<Record<string, unknown>> {
+  const pattern = new RegExp(`^${escapeRegex(q)}`, "i");
+  const orderIds = await Order.find({ orderNumber: pattern }).select("_id").limit(200).lean().then(rows => rows.map((row: any) => row._id));
+  return { $or: [{ shipmentNumber: pattern }, { order: { $in: orderIds } }] };
+}
+
+/**
+ * Shipments an admin has to decide on. Same conditions the existing screens
+ * show as "decision needed" / "resolve" / "re-sync".
+ */
+export async function needsActionQuery(): Promise<Record<string, unknown>> {
+  return { $or: [
+    { "attention.at": { $exists: true } },
+    { "bookingIntent.state": { $in: ["FAILED", "OUTCOME_UNKNOWN"] } },
+    { order: { $in: await syncPendingOrderIds() } },
+    { "adloggs.cancellation.state": { $in: ["REJECTED", "UNKNOWN"] } },
+    { "adloggs.pendingLocalCancellation.state": "BLOCKED" },
+    { "adloggs.providerStatus": "CANCELLED", status: { $ne: "CANCELLED" }, "adloggs.pendingLocalCancellation.state": { $ne: "AWAITING_PROVIDER" } },
+    { status: "RETURNED_TO_ORIGIN", "adloggs.providerStatus": "RTO_DELIVERED", "adloggs.rto.resolution.state": { $ne: "REFUNDED" } },
+  ] };
+}
+
+export const ON_THE_WAY_STATUSES = ["CREATED", "PREPARING", "READY_FOR_PICKUP", "PICKED_UP"];
+export const CLOSED_STATUSES = ["CANCELLED", "RETURNED", "RETURNED_TO_ORIGIN"];
 
 async function syncPendingOrderIds(): Promise<mongoose.Types.ObjectId[]> {
   return Order.find({ shipmentSyncPending: true }).select("_id").limit(SYNC_PENDING_SCAN_LIMIT).lean()
@@ -74,6 +109,9 @@ async function filterQuery(filter: ShipmentFilter): Promise<Record<string, unkno
       { "adloggs.providerStatus": "CANCELLED", status: { $ne: "CANCELLED" } },
     ] };
     case "return_to_origin": return { $or: [{ status: "RETURNED_TO_ORIGIN" }, { "adloggs.rto.state": { $exists: true } }] };
+    case "needs_action": return needsActionQuery();
+    case "on_the_way": return { status: { $in: ON_THE_WAY_STATUSES } };
+    case "closed": return { status: { $in: CLOSED_STATUSES } };
     default: return {};
   }
 }
@@ -125,8 +163,9 @@ export function classifyShipment(shipment: any, orderSyncPending: boolean): Oper
   }
 }
 
-export async function listShipments(options: { filter: ShipmentFilter; page: number; limit: number }) {
-  const query = await filterQuery(options.filter);
+export async function listShipments(options: { filter: ShipmentFilter; page: number; limit: number; q?: string }) {
+  const base = await filterQuery(options.filter);
+  const query = options.q ? { $and: [base, await searchQuery(options.q)] } : base;
   const [rows, total] = await Promise.all([
     Shipment.find(query).sort({ createdAt: -1 }).skip((options.page - 1) * options.limit).limit(options.limit)
       .populate("order", "orderNumber status shipmentSyncPending deliveryBoy deliveredAt")
@@ -179,11 +218,26 @@ export async function listShipments(options: { filter: ShipmentFilter; page: num
         correlationSource: shipment.adloggs?.correlation?.source ?? null,
         estimatedProviderCost: costs.get(String(shipment._id))?.estimatedProviderCost ?? null,
         providerBookingFee: costs.get(String(shipment._id))?.providerBookingFee ?? null,
+        // Display-only extras for the Delivery Partner screens
+        bookedAt: shipment.adloggs?.bookedAt ?? null,
+        codAmount: typeof shipment.adloggs?.codCollectibleAmount === "number" ? shipment.adloggs.codCollectibleAmount : null,
+        trackUrl: typeof shipment.adloggs?.trackUrl === "string" && /^https:\/\//i.test(shipment.adloggs.trackUrl) ? shipment.adloggs.trackUrl : null,
+        providerEvents: (shipment.adloggs?.statusEvents ?? []).slice(-20).map((event: any) => ({
+          status: event.status,
+          label: ADLOGGS_STATUS_LABELS[event.status as keyof typeof ADLOGGS_STATUS_LABELS] ?? event.status,
+          at: event.receivedAt,
+        })),
       },
       attention: shipment.attention ?? null,
       syncPending,
       missingOrder: !order,
       operationalState: classifyShipment(shipment, syncPending),
+      statusChangedAt: shipment.statusChangedAt ?? null,
+      timeline: (shipment.history ?? []).slice(-20).map((entry: any) => ({
+        status: entry.status,
+        label: SHIPMENT_STATUS_LABELS[entry.status as keyof typeof SHIPMENT_STATUS_LABELS] ?? entry.status,
+        at: entry.at,
+      })),
       createdAt: shipment.createdAt,
     };
   });

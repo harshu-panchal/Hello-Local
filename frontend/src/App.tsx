@@ -160,6 +160,10 @@ const AdminDeliveryAppPolicy = lazy(() => import("./modules/admin/pages/AdminDel
 const AdminOrders = lazy(() => import("./modules/admin/pages/AdminOrders"));
 const AdminOrderDetail = lazy(() => import("./modules/admin/pages/AdminOrderDetail"));
 const AdminShipments = lazy(() => import("./modules/admin/pages/AdminShipments"));
+const DeliveryPartnerOverview = lazy(() => import("./modules/admin/pages/deliveryPartner/DeliveryPartnerOverview"));
+const DeliveryPartnerShipments = lazy(() => import("./modules/admin/pages/deliveryPartner/DeliveryPartnerShipments"));
+const DeliveryPartnerCod = lazy(() => import("./modules/admin/pages/deliveryPartner/DeliveryPartnerCod"));
+const DeliveryPartnerSetup = lazy(() => import("./modules/admin/pages/deliveryPartner/DeliveryPartnerSetup"));
 const AdminManageCustomer = lazy(() => import("./modules/admin/pages/AdminManageCustomer"));
 const AdminProfile = lazy(() => import("./modules/admin/pages/AdminProfile"));
 
@@ -440,7 +444,14 @@ function App() {
                                 <Route path="orders/delivered" element={<AdminDeliveredOrders />} />
                                 <Route path="orders/cancelled" element={<AdminCancelledOrders />} />
                                 <Route path="orders/:id" element={<AdminOrderDetail />} />
-                                <Route path="shipments" element={<AdminShipments />} />
+                                {/* Shipment Operations moved under Delivery Partner; old links keep working */}
+                                <Route path="shipments" element={<Navigate to="/admin/delivery-partner/shipments" replace />} />
+                                <Route path="delivery-partner" element={<Navigate to="/admin/delivery-partner/overview" replace />} />
+                                <Route path="delivery-partner/overview" element={<DeliveryPartnerOverview />} />
+                                <Route path="delivery-partner/shipments" element={<DeliveryPartnerShipments />} />
+                                <Route path="delivery-partner/shipments/advanced" element={<AdminShipments />} />
+                                <Route path="delivery-partner/cod" element={<DeliveryPartnerCod />} />
+                                <Route path="delivery-partner/setup" element={<DeliveryPartnerSetup />} />
 
                                 <Route path="withdrawals" element={<AdminWithdrawals />} />
                                 <Route path="payments" element={<AdminPayments />} />

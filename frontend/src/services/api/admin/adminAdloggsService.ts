@@ -59,7 +59,16 @@ export const resolveAdloggsCancellation = async (shipmentId: string, body: { act
 
 export interface AdloggsDataReadiness {
   policy: { pickupWindowConfigured: boolean };
-  sellers: { approved: number; missingPickupDetails: number; examples: { id: string; storeName: string; missing: string[] }[] };
+  sellers: {
+    approved: number;
+    missingPickupDetails: number;
+    examples: {
+      id: string;
+      storeName: string;
+      missing: string[];
+      current?: { pickupPincode: string; pickupState: string; adloggsOrderCategory: string };
+    }[];
+  };
   products: { activePublished: number; missingShippingWeight: number; bySeller: { sellerId: string; storeName: string; count: number }[] };
 }
 
@@ -117,3 +126,28 @@ export const getCodRemittances = async () =>
 /** Confirm the partner's payment for one order; the sellers are then paid (once). */
 export const confirmCodRemittance = async (orderId: string, body: { amountReceived: number; reference: string; note?: string }) =>
   (await api.post<{ success: boolean; message: string }>(`/admin/orders/${orderId}/adloggs/cod-remittance`, body)).data;
+
+export interface AdloggsOverview {
+  shipments: { preparing: number; waitingForRider: number; riderToStore: number; onTheWay: number; deliveredToday: number; needsAction: number };
+  cod: { pendingOrders: number; pendingAmount: number; pendingWithProblem: number; receivedThisMonth: { amount: number; orders: number } };
+  lastWebhookAt: string | null;
+  generatedAt: string;
+}
+
+/** Counts for the Delivery Partner overview (read-only; no Adloggs calls). */
+export const getAdloggsOverview = async () =>
+  (await api.get<{ success: boolean; data: AdloggsOverview }>("/admin/delivery-providers/adloggs/overview")).data;
+
+export interface ProductMissingWeight { id: string; productName: string; image: string; storeName: string }
+
+/** Active, published products that have no shipping weight yet. */
+export const getProductsMissingWeight = async () =>
+  (await api.get<{ success: boolean; data: ProductMissingWeight[] }>("/admin/delivery-providers/adloggs/products-missing-weight")).data;
+
+/** Sets only a product's shipping weight (kg). */
+export const setProductShippingWeight = async (productId: string, shippingWeightKg: number) =>
+  (await api.put<{ success: boolean; message: string }>(`/admin/delivery-providers/adloggs/products/${productId}/weight`, { shippingWeightKg })).data;
+
+/** Admin sets a store's pickup details (only the filled fields are sent). */
+export const updateSellerPickupDetails = async (sellerId: string, body: { pickupPincode?: string; pickupState?: string; adloggsOrderCategory?: string }) =>
+  (await api.put<{ success: boolean; message: string }>(`/admin/delivery-providers/adloggs/sellers/${sellerId}/profile`, body)).data;

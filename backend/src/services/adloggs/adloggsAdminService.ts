@@ -5,6 +5,7 @@ import { AdloggsClient } from "./adloggsClient";
 import { adloggsCapabilities } from "./adloggsConfig";
 import { AdloggsError } from "./adloggsErrors";
 import { ADLOGGS_ORDER_CATEGORIES } from "./adloggsPayload";
+import { normalizeShippingWeight } from "../../utils/shippingWeight";
 
 /**
  * Admin-only Adloggs operations. Nothing here returns or logs the API key,
@@ -140,6 +141,7 @@ export async function getAdloggsDataReadiness(limit = 20) {
     sellers: {
       approved: sellersTotal, missingPickupDetails: sellersMissing,
       examples: sellerRows.map((seller: any) => ({ id: String(seller._id), storeName: seller.storeName ?? "",
+        current: { pickupPincode: seller.pickupPincode ?? "", pickupState: seller.pickupState ?? "", adloggsOrderCategory: seller.adloggsOrderCategory ?? "" },
         missing: [!seller.pickupPincode && "pickup pincode", !seller.pickupState && "pickup state", !seller.adloggsOrderCategory && "goods category"].filter(Boolean) })),
     },
     products: {
@@ -171,4 +173,27 @@ export async function listRecentAdloggsWebhookEvents(limit = 30) {
       result: event.state,
     };
   });
+}
+
+/** Active, published products without a shipping weight (the ones Adloggs cannot book). */
+export async function listProductsMissingWeight(limit = 100) {
+  const Product = (await import("../../models/Product")).default;
+  const rows: any[] = await Product.find({ status: "Active", publish: true, $or: [{ shippingWeightKg: { $exists: false } }, { shippingWeightKg: null }] })
+    .select("productName mainImage seller").populate("seller", "storeName").sort({ productName: 1 }).limit(limit).lean();
+  return rows.map(row => ({
+    id: String(row._id),
+    productName: row.productName ?? "",
+    image: row.mainImage ?? "",
+    storeName: row.seller && typeof row.seller === "object" ? row.seller.storeName ?? "" : "",
+  }));
+}
+
+/** Sets only the shipping weight (kg) of one product. Nothing else on the product changes. */
+export async function setProductShippingWeight(productId: string, value: unknown): Promise<{ ok: boolean; message: string; status?: number }> {
+  if (!mongoose.Types.ObjectId.isValid(productId)) return { ok: false, message: "Invalid product id.", status: 400 };
+  const weight = normalizeShippingWeight(value);
+  if (weight === null || weight === "INVALID") return { ok: false, message: "Enter a weight between 0.001 and 1000 kg.", status: 400 };
+  const Product = (await import("../../models/Product")).default;
+  const result = await Product.updateOne({ _id: productId }, { $set: { shippingWeightKg: weight } }, { runValidators: true });
+  return result.matchedCount ? { ok: true, message: "Shipping weight saved." } : { ok: false, message: "Product not found.", status: 404 };
 }

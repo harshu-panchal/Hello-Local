@@ -11,7 +11,6 @@ import { useAuth } from "../../../context/AuthContext";
 import { useToast } from "../../../context/ToastContext";
 import InHouseDeliveryToggleCard from "../components/InHouseDeliveryToggleCard";
 import DeliveryProviderCard from "../components/DeliveryProviderCard";
-import AdloggsStatusCard from "../components/AdloggsStatusCard";
 
 export default function AdminManageDeliveryBoy() {
   const navigate = useNavigate();
@@ -316,7 +315,14 @@ export default function AdminManageDeliveryBoy() {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
         <InHouseDeliveryToggleCard onChanged={() => setDeliverySettingsVersion(version => version + 1)} />
         <DeliveryProviderCard refreshKey={deliverySettingsVersion} />
-        <div className="xl:col-span-2"><AdloggsStatusCard /></div>
+        <div className="xl:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+          <p className="text-xs sm:text-sm text-rose-900">
+            <span className="font-semibold">Delivery partner (Adloggs):</span> shipments, COD money and Adloggs health are in the Delivery Partner section.
+          </p>
+          <Link to="/admin/delivery-partner/overview" className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 whitespace-nowrap">
+            Open Delivery Partner
+          </Link>
+        </div>
       </div>
 
       {/* Main Container Card */}
