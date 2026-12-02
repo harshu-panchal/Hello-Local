@@ -27,7 +27,7 @@ const sellerFaqs: SellerFAQ[] = [
   {
     tag: 'Wallet & Payouts',
     question: 'How and when are store payouts credited to my bank account?',
-    answer: 'Net sales (after platform commission) are credited to your Seller Wallet upon order completion. You can request a withdrawal to your registered bank account directly from the Wallet tab at any time.',
+    answer: '100% of your net product sales (0% platform commission under the subscription model) are credited to your Seller Wallet upon order completion. You can request a withdrawal to your registered bank account directly from the Wallet tab at any time.',
   },
   {
     tag: 'Delivery Radius',
@@ -219,7 +219,7 @@ export default function SellerSupport() {
               <span className="text-2xl">💳</span>
               <h4 className="text-xs sm:text-sm font-bold text-white">Wallet & Bank Settlements</h4>
               <p className="text-[11px] text-slate-400 leading-relaxed font-normal">
-                Same-day wallet payouts, transaction dispute reviews, and commission clarifications.
+                Same-day wallet payouts, transaction dispute reviews, and settlement clarifications.
               </p>
             </div>
 
