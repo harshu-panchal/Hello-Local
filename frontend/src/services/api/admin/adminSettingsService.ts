@@ -73,7 +73,7 @@ export interface AppSettings {
   companyCountry?: string;
   paymentMethods: PaymentMethods;
   paymentGateways?: PaymentGateways;
-  defaultCommission: number;
+  defaultCommission?: number;
   deliveryCharges: number;
   platformFee?: number;
   freeDeliveryThreshold?: number;

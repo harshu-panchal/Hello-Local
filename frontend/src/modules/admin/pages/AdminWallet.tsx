@@ -274,7 +274,7 @@ export default function AdminWallet() {
             <h3 className="text-2xl font-bold font-mono text-purple-700">
               ₹{(stats?.totalAdminEarnings || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
             </h3>
-            <p className="text-[11px] text-neutral-400 mt-1">Store commission + fees</p>
+            <p className="text-[11px] text-neutral-400 mt-1">Platform fees + delivery margin</p>
           </div>
           <div className="p-3 rounded-xl bg-purple-50 text-purple-700">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

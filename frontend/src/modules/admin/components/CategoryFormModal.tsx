@@ -706,36 +706,6 @@ export default function CategoryFormModal({
             )}
           </div>
 
-          {/* Commission Rate (Level 3 Category Commission) */}
-          <div className="mb-4">
-            <label className="block text-sm font-medium text-neutral-700 mb-2">
-              Commission Rate (%)
-            </label>
-            <input
-              type="number"
-              name="commissionRate"
-              value={formData.commissionRate}
-              onChange={handleInputChange}
-              min="0"
-              max="100"
-              step="0.01"
-              className={`w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-600 ${errors.commissionRate
-                ? "border-red-300"
-                : "border-neutral-300"
-                }`}
-              disabled={submitting}
-              placeholder="e.g. 8"
-            />
-            <p className="mt-1 text-xs text-neutral-500">
-              Set custom commission rate for this category (0 = inherit seller or global default)
-            </p>
-            {errors.commissionRate && (
-              <p className="mt-1 text-sm text-red-600">
-                {errors.commissionRate}
-              </p>
-            )}
-          </div>
-
           {/* Active Status */}
           <div className="mb-4">
             <label className="flex items-center">

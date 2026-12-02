@@ -17,7 +17,6 @@ export default function AdminBillingSettings() {
   const [platformFee, setPlatformFee] = useState<number>(0);
   const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState<number>(0);
   const [deliveryCharges, setDeliveryCharges] = useState<number>(0);
-  const [defaultCommission, setDefaultCommission] = useState<number>(10);
 
   // Distance-Based Config
   const [isDistanceBased, setIsDistanceBased] = useState(false);
@@ -55,7 +54,6 @@ export default function AdminBillingSettings() {
     setPlatformFee(data.platformFee || 0);
     setFreeDeliveryThreshold(data.freeDeliveryThreshold || 0);
     setDeliveryCharges(data.deliveryCharges || 0);
-    setDefaultCommission(data.defaultCommission || 10);
 
     if (data.deliveryConfig) {
       setIsDistanceBased(data.deliveryConfig.isDistanceBased || false);
@@ -82,7 +80,6 @@ export default function AdminBillingSettings() {
       platformFee !== (initialSettings.platformFee || 0) ||
       freeDeliveryThreshold !== (initialSettings.freeDeliveryThreshold || 0) ||
       deliveryCharges !== (initialSettings.deliveryCharges || 0) ||
-      defaultCommission !== (initialSettings.defaultCommission || 10) ||
       isDistanceBased !== (cfg?.isDistanceBased || false) ||
       baseCharge !== (cfg?.baseCharge || 0) ||
       baseDistance !== (cfg?.baseDistance || 0) ||
@@ -94,7 +91,6 @@ export default function AdminBillingSettings() {
     platformFee,
     freeDeliveryThreshold,
     deliveryCharges,
-    defaultCommission,
     isDistanceBased,
     baseCharge,
     baseDistance,
@@ -112,7 +108,6 @@ export default function AdminBillingSettings() {
         platformFee: Math.max(0, platformFee),
         freeDeliveryThreshold: Math.max(0, freeDeliveryThreshold),
         deliveryCharges: Math.max(0, deliveryCharges),
-        defaultCommission: Math.max(0, defaultCommission),
         deliveryConfig: {
           isDistanceBased,
           baseCharge: Math.max(0, baseCharge),
@@ -159,7 +154,8 @@ export default function AdminBillingSettings() {
     const deliveryBoyEarning = isDistanceBased
       ? Math.ceil(distance * deliveryBoyKmRate)
       : calculatedDeliveryFee;
-    const adminCommissionEarning = (subtotal * defaultCommission) / 100 + platformFee;
+    // Pure Subscription Model: 0% seller commission; margin is platform fee + delivery margin
+    const adminPlatformMargin = platformFee + (calculatedDeliveryFee - deliveryBoyEarning);
 
     return {
       subtotal,
@@ -168,7 +164,7 @@ export default function AdminBillingSettings() {
       deliveryFee: calculatedDeliveryFee,
       customerTotal,
       deliveryBoyEarning,
-      adminCommissionEarning,
+      adminPlatformMargin,
     };
   }, [
     simCartSubtotal,
@@ -181,7 +177,6 @@ export default function AdminBillingSettings() {
     kmRate,
     platformFee,
     deliveryBoyKmRate,
-    defaultCommission,
   ]);
 
   if (loading) {
@@ -201,7 +196,7 @@ export default function AdminBillingSettings() {
             <span>⚙️</span> Billing & Charges
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 mt-0.5">
-            Configure delivery fees, platform surcharges, free delivery thresholds, and partner commissions
+            Configure delivery fees, platform surcharges, free delivery thresholds, and courier payout rates
           </p>
         </div>
 
@@ -323,32 +318,19 @@ export default function AdminBillingSettings() {
                 </p>
               </div>
 
-              {/* Global Platform Commission */}
-              <div className="sm:col-span-2">
-                <label htmlFor="inputDefaultCommission" className="block text-[11px] font-bold text-neutral-700 mb-1 uppercase tracking-wider">
-                  Default Seller Commission Rate (%)
-                </label>
-                <div className="relative">
-                  <input
-                    id="inputDefaultCommission"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={defaultCommission}
-                    onChange={(e) =>
-                      setDefaultCommission(Math.max(0, Number(e.target.value)))
-                    }
-                    className="w-full pl-3 pr-8 py-2 border border-neutral-300 rounded-xl text-xs font-bold bg-white focus:border-rose-600 outline-none min-h-[44px]"
-                    placeholder="e.g. 10"
-                  />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-xs">
-                    %
-                  </span>
+              {/* Seller Monetization Model (Read-only Info) */}
+              <div className="sm:col-span-2 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider">
+                    Seller Commission Model
+                  </div>
+                  <p className="text-[11px] text-emerald-700 mt-0.5">
+                    Pure Subscription Model active — 0% marketplace commission is deducted from merchant product sales.
+                  </p>
                 </div>
-                <p className="text-[11px] text-neutral-400 mt-1">
-                  Default marketplace commission deducted from merchant product sales.
-                </p>
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap self-start sm:self-center">
+                  0% Commission
+                </span>
               </div>
             </div>
           </div>
@@ -635,7 +617,9 @@ export default function AdminBillingSettings() {
                 <div className="p-2.5 bg-neutral-50 rounded-xl border border-neutral-200">
                   <div className="text-neutral-400 font-bold">Admin Platform Margin</div>
                   <div className="font-mono font-extrabold text-neutral-800 text-xs mt-0.5">
-                    ₹{simResults.adminCommissionEarning.toFixed(2)}
+                    {simResults.adminPlatformMargin < 0
+                      ? `-₹${Math.abs(simResults.adminPlatformMargin).toFixed(2)}`
+                      : `₹${simResults.adminPlatformMargin.toFixed(2)}`}
                   </div>
                 </div>
               </div>
