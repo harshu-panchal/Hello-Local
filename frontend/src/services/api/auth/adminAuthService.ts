@@ -45,6 +45,26 @@ export const verifyOTP = async (mobile: string, otp: string): Promise<VerifyOTPR
 };
 
 /**
+ * Login admin with email (or 10-digit mobile) and password
+ */
+export const loginWithPassword = async (
+  identifier: string,
+  password: string
+): Promise<VerifyOTPResponse> => {
+  const response = await api.post<VerifyOTPResponse>('/auth/admin/login', {
+    identifier,
+    password,
+  });
+
+  if (response.data.success && response.data.data.token) {
+    setAuthToken(response.data.data.token);
+    setStoredUser(response.data.data.user, 'admin');
+  }
+
+  return response.data;
+};
+
+/**
  * Logout admin
  */
 export const logout = (): void => {

@@ -97,7 +97,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       // Check if this is an authentication endpoint (OTP verification, etc.)
       // Don't redirect for auth endpoints - let the component handle the error
-      const isAuthEndpoint = /^\/auth\/(customer|seller|delivery|admin)\/(send-|verify-|register|check-)/.test(error.config?.url || '');
+      const isAuthEndpoint = /^\/auth\/(customer|seller|delivery|admin)\/(send-|verify-|register|check-|login)/.test(error.config?.url || '');
 
       // Check if there was a token in the request (meaning user was logged in)
       const hadToken = error.config?.headers?.Authorization;

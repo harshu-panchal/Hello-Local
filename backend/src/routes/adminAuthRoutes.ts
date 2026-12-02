@@ -4,6 +4,9 @@ import { otpRateLimiter, loginRateLimiter } from "../middleware/rateLimiter";
 
 const router = Router();
 
+// Password login route (Email or 10-digit Mobile + Password)
+router.post("/login", loginRateLimiter, adminAuthController.loginWithPassword);
+
 // Send OTP route
 router.post("/send-otp", otpRateLimiter, adminAuthController.sendOTP);
 

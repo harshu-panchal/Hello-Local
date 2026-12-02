@@ -104,6 +104,74 @@ export const verifyOTP = asyncHandler(async (req: Request, res: Response) => {
 });
 
 /**
+ * Login admin using email (or 10-digit mobile) and password
+ */
+export const loginWithPassword = asyncHandler(async (req: Request, res: Response) => {
+  const { identifier, email, mobile, password } = req.body;
+  const rawIdentifier = String(identifier ?? email ?? mobile ?? "").trim();
+
+  if (!rawIdentifier || typeof password !== "string" || !password) {
+    return res.status(400).json({
+      success: false,
+      message: "Email or mobile number and password are required",
+    });
+  }
+
+  const digits = rawIdentifier.replace(/\D/g, "");
+  const isPhoneLike = /^[+\d\s-]+$/.test(rawIdentifier);
+  const normalizedMobile =
+    isPhoneLike && digits.length === 12 && digits.startsWith("91")
+      ? digits.slice(2)
+      : isPhoneLike && digits.length === 10
+      ? digits
+      : null;
+
+  const query = normalizedMobile
+    ? { mobile: normalizedMobile }
+    : { email: rawIdentifier.toLowerCase() };
+
+  const admin = await Admin.findOne(query).select("+password");
+
+  if (!admin || !(await admin.comparePassword(password))) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid email/mobile or password",
+    });
+  }
+
+  // A suspended admin holds a valid record but must not receive a token. (#H-17)
+  if (admin.status !== "Active") {
+    return res.status(403).json({
+      success: false,
+      message: "This admin account has been deactivated. Contact a Super Admin.",
+    });
+  }
+
+  const token = generateToken(
+    admin._id.toString(),
+    "Admin",
+    admin.role,
+    (admin as any).authVersion || 0
+  );
+
+  return res.status(200).json({
+    success: true,
+    message: "Login successful",
+    data: {
+      token,
+      user: {
+        id: admin._id,
+        firstName: admin.firstName,
+        lastName: admin.lastName,
+        mobile: admin.mobile,
+        email: admin.email,
+        role: admin.role,
+      },
+    },
+  });
+});
+
+/**
  * Admin existence lookup.
  *
  * There is no public admin signup, so this endpoint had no legitimate caller
