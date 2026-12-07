@@ -71,8 +71,8 @@ test("retry: a failed booking is re-queued atomically, audited, with a fresh sto
 
 test("retry is refused when it could double-book or the shipment moved on", async t => {
   const cases: Array<[any, number, RegExp]> = [
-    [failed({ bookingIntent: { state: "OUTCOME_UNKNOWN" } }), 409, /Only a failed booking/],
-    [failed({ bookingIntent: { state: "BOOKED" } }), 409, /Only a failed booking/],
+    [failed({ bookingIntent: { state: "OUTCOME_UNKNOWN" } }), 409, /Only a failed or retrying booking/],
+    [failed({ bookingIntent: { state: "BOOKED" } }), 409, /Only a failed or retrying booking/],
     [failed({ adloggs: { orderUuid: "u-1" } }), 409, /already has an Adloggs order/],
     [failed({ status: "CANCELLED" }), 409, /no longer waiting for pickup/],
     [failed({ deliveryProvider: "IN_HOUSE" }), 409, /Only Adloggs bookings/],
