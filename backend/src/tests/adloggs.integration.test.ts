@@ -324,12 +324,12 @@ test("payload: one seller shipment mapped exactly to the documented fields", () 
 test("payload: missing data is reported, never invented", () => {
   const input = payloadInput();
   input.productWeightsKg = new Map();
-  input.seller = { ...input.seller, pickupPincode: undefined, pickupState: "", adloggsOrderCategory: "Electronics", location: undefined };
+  input.seller = { ...input.seller, pickupPincode: undefined, pickupState: "", adloggsOrderCategory: " ", location: undefined };
   input.order = { ...input.order, deliveryAddress: { ...input.order.deliveryAddress, pincode: "000000" } };
   const result = buildAdloggsCreatePayload({ ...input, pickupWindowMinutes: null });
   assert.equal(result.ok, false);
   const text = (result as any).problems.join(" | ");
-  for (const expected of [/shipping weight/, /pickup pincode/, /pickup state/, /order category/, /pickup coordinates/, /delivery pincode/, /pickup deadline policy/]) {
+  for (const expected of [/shipping weight/, /pickup pincode/, /pickup state/, /goods category/, /pickup coordinates/, /delivery pincode/, /pickup deadline policy/]) {
     assert.match(text, expected);
   }
 });
@@ -951,10 +951,17 @@ test("seller Adloggs profile: strict validation, nothing inferred", async t => {
   t.mock.method(Seller, "updateOne", async (_f: any, update: any) => { updates.push(update); return { matchedCount: 1 }; });
   const id = String(oid());
   assert.equal((await updateSellerAdloggsProfile(id, { pickupPincode: "000000" })).ok, false);
-  assert.equal((await updateSellerAdloggsProfile(id, { adloggsOrderCategory: "Electronics" })).ok, false);
+  // Adloggs accepts any category text; only unusable text is refused.
+  for (const bad of ["", " ", "x", "y".repeat(61), "<b>Gold</b>", "Gold\nRings", 5, null, { $ne: "" }]) {
+    assert.equal((await updateSellerAdloggsProfile(id, { adloggsOrderCategory: bad })).ok, false, JSON.stringify(bad));
+  }
   assert.equal((await updateSellerAdloggsProfile(id, { storeName: "x" })).ok, false);
+  assert.equal(updates.length, 0, "nothing saved for refused input");
   assert.equal((await updateSellerAdloggsProfile(id, { pickupPincode: "641654", pickupState: " Tamilnadu ", adloggsOrderCategory: "Grocery" })).ok, true);
   assert.deepEqual(updates[0].$set, { pickupPincode: "641654", pickupState: "Tamilnadu", adloggsOrderCategory: "Grocery" });
+  assert.equal((await updateSellerAdloggsProfile(id, { adloggsOrderCategory: "  Jewellery   &  Accessories " })).ok, true);
+  assert.deepEqual(updates[1].$set, { adloggsOrderCategory: "Jewellery & Accessories" }, "trimmed, spaces collapsed");
+  assert.equal((await updateSellerAdloggsProfile(id, { adloggsOrderCategory: "आभूषण" })).ok, true, "any language");
 });
 
 // ==========================================================================
@@ -1157,7 +1164,9 @@ test("eligibility: sellers with missing pickup data, unsupported categories or u
   const ok = { _id: "s1", storeName: "Ready", pickupPincode: "641654", pickupState: "Tamil Nadu", adloggsOrderCategory: "Grocery" };
   assert.deepEqual(adloggsIneligibleStores([ok], [{ seller: "s1", shippingWeightKg: 0.5 }]), []);
   assert.deepEqual(adloggsIneligibleStores([{ ...ok, pickupPincode: "" }], [{ seller: "s1", shippingWeightKg: 0.5 }]), ["Ready"]);
-  assert.deepEqual(adloggsIneligibleStores([{ ...ok, adloggsOrderCategory: "Electronics" }], [{ seller: "s1", shippingWeightKg: 0.5 }]), ["Ready"]);
+  assert.deepEqual(adloggsIneligibleStores([{ ...ok, adloggsOrderCategory: "Jewellery & Accessories" }], [{ seller: "s1", shippingWeightKg: 0.5 }]), [], "any category text is accepted");
+  assert.deepEqual(adloggsIneligibleStores([{ ...ok, adloggsOrderCategory: "" }], [{ seller: "s1", shippingWeightKg: 0.5 }]), ["Ready"]);
+  assert.deepEqual(adloggsIneligibleStores([{ ...ok, adloggsOrderCategory: "<script>" }], [{ seller: "s1", shippingWeightKg: 0.5 }]), ["Ready"]);
   assert.deepEqual(adloggsIneligibleStores([ok], [{ seller: "s1", shippingWeightKg: null }]), ["Ready"]);
   assert.match(src("services/checkoutService.ts"), /adloggsIneligibleStores\(sellers as any\[\], products as any\[\]\)/, "enforced at checkout before serviceability");
 });

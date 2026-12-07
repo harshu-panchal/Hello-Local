@@ -9,9 +9,9 @@ import {
   type ProductMissingWeight,
 } from "../../../../services/api/admin/adminAdloggsService";
 import { fieldClass } from "./deliveryPartnerUi";
+import { DELIVERY_CATEGORY_MAX_LENGTH, DELIVERY_CATEGORY_SUGGESTIONS, normalizeDeliveryCategory } from "../../../../utils/deliveryCategory";
 
 const PINCODE = /^[1-9][0-9]{5}$/;
-const CATEGORIES = ["Grocery", "Food and Beverage"];
 const errorText = (err: any, fallback: string) => err?.response?.data?.message || err?.message || fallback;
 
 function Dialog({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: ReactNode }) {
@@ -42,14 +42,15 @@ function StoreEditor({ store, onSaved }: { store: StoreRow; onSaved: () => void 
   const [category, setCategory] = useState(store.current?.adloggsOrderCategory ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const complete = PINCODE.test(pincode) && state.trim().length > 0 && CATEGORIES.includes(category);
+  const normalizedCategory = normalizeDeliveryCategory(category);
+  const complete = PINCODE.test(pincode) && state.trim().length > 0 && !!normalizedCategory;
 
   const save = async () => {
     if (!complete || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const response = await updateSellerPickupDetails(store.id, { pickupPincode: pincode, pickupState: state.trim(), adloggsOrderCategory: category });
+      const response = await updateSellerPickupDetails(store.id, { pickupPincode: pincode, pickupState: state.trim(), adloggsOrderCategory: normalizedCategory! });
       showToast(response.message || "Pickup details saved.", "success");
       onSaved();
     } catch (err: any) {
@@ -70,16 +71,15 @@ function StoreEditor({ store, onSaved }: { store: StoreRow; onSaved: () => void 
           value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, ""))} />
         <input className={fieldClass} maxLength={100} placeholder="State, e.g. Madhya Pradesh" aria-label="Pickup state"
           value={state} onChange={e => setState(e.target.value)} />
-        <select className={`${fieldClass} bg-white`} aria-label="Goods category" value={category} onChange={e => setCategory(e.target.value)}>
-          <option value="">Goods category…</option>
-          {CATEGORIES.map(option => <option key={option} value={option}>{option}</option>)}
-        </select>
+        <input className={fieldClass} list="dp-delivery-categories" maxLength={DELIVERY_CATEGORY_MAX_LENGTH} placeholder="Goods category, e.g. Grocery"
+          aria-label="Goods category" value={category} onChange={e => setCategory(e.target.value)} />
         <button type="button" onClick={() => void save()} disabled={!complete || saving}
           className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
       {!!pincode && !PINCODE.test(pincode) && <p className="mt-1 text-[11px] text-red-600">Enter a 6-digit pincode.</p>}
+      {!!category.trim() && !normalizedCategory && <p className="mt-1 text-[11px] text-red-600">Goods category: use 2–60 characters of plain text.</p>}
       {error && <p role="alert" className="mt-1 text-xs text-red-700">{error}</p>}
     </li>
   );
@@ -104,7 +104,7 @@ export function PickupDetailsDialog({ onClose, onChanged }: { onClose: () => voi
   useEffect(() => { void load(); }, []);
 
   return (
-    <Dialog title="Store pickup details" subtitle="Adloggs needs a pincode, state and goods category to collect orders from each store." onClose={onClose}>
+    <Dialog title="Store pickup details" subtitle="Adloggs needs a pincode, state and goods category (any text, e.g. Grocery) to collect orders from each store." onClose={onClose}>
       {error ? (
         <p className="text-sm text-red-700">{error} <button type="button" className="underline font-semibold" onClick={() => void load()}>Retry</button></p>
       ) : stores === null ? (
@@ -116,6 +116,9 @@ export function PickupDetailsDialog({ onClose, onChanged }: { onClose: () => voi
           <ul className="space-y-2">
             {stores.map(store => <StoreEditor key={store.id} store={store} onSaved={() => { onChanged(); void load(); }} />)}
           </ul>
+          <datalist id="dp-delivery-categories">
+            {DELIVERY_CATEGORY_SUGGESTIONS.map(option => <option key={option} value={option} />)}
+          </datalist>
           {total > stores.length && <p className="mt-2 text-xs text-neutral-500">Showing {stores.length} of {total}. Save these to see the rest.</p>}
         </>
       )}

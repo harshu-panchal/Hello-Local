@@ -9,7 +9,29 @@ import { ADLOGGS_COD_ALLOWED } from "./adloggsConfig";
  * weights, categories, pickup deadlines, OTPs or COD amounts.
  */
 
-export const ADLOGGS_ORDER_CATEGORIES = ["Food and Beverage", "Grocery"] as const;
+/**
+ * Goods category sent as order_category. Adloggs confirmed it accepts any text
+ * (the API doc's enum only lists examples), so these are suggestions shown to
+ * sellers/admins, not a whitelist.
+ */
+export const ADLOGGS_CATEGORY_SUGGESTIONS = [
+  "Grocery", "Food and Beverage", "Fashion & Clothing", "Jewellery & Accessories", "Electronics",
+  "Home & Kitchen", "Beauty & Personal Care", "Health & Pharmacy", "Books & Stationery", "Gifts", "Others",
+] as const;
+export const ADLOGGS_CATEGORY_MIN_LENGTH = 2;
+export const ADLOGGS_CATEGORY_MAX_LENGTH = 60;
+
+/**
+ * The goods category as it is stored and sent, or null when unusable.
+ * Any wording is allowed; only blank, too short/long, control characters and
+ * angle brackets (markup) are refused. Inner whitespace is collapsed.
+ */
+export function normalizeAdloggsCategory(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (/[\u0000-\u001f\u007f<>]/.test(value)) return null;
+  const text = value.trim().replace(/\s+/g, " ");
+  return text.length >= ADLOGGS_CATEGORY_MIN_LENGTH && text.length <= ADLOGGS_CATEGORY_MAX_LENGTH ? text : null;
+}
 /** India (IST) — the doc's own example value; Hello Local operates in India only (INR, +91, 6-digit pincodes). */
 export const INDIA_UTC_OFFSET_MINUTES = 330;
 const COUNTRY = "India";
@@ -80,15 +102,14 @@ function sellerPickup(input: PayloadInput, problems: string[]): Omit<PickupSnaps
   if (!s.city?.trim()) problems.push("Seller pickup city is missing.");
   if (!s.pickupState?.trim()) problems.push("Seller pickup state is missing (set it in the seller's Adloggs profile).");
   if (!s.pickupPincode || !PINCODE.test(s.pickupPincode)) problems.push("Seller pickup pincode is missing or invalid (set it in the seller's Adloggs profile).");
-  if (!s.adloggsOrderCategory || !(ADLOGGS_ORDER_CATEGORIES as readonly string[]).includes(s.adloggsOrderCategory)) {
-    problems.push("Seller has no verified Adloggs order category (Food and Beverage or Grocery).");
-  }
+  const category = normalizeAdloggsCategory(s.adloggsOrderCategory);
+  if (!category) problems.push("Seller has no goods category for delivery (set it in the seller's pickup details).");
   const contactName = (s.storeName || s.sellerName || "").trim();
   if (!contactName) problems.push("Seller pickup contact name is missing.");
   if (!point || problems.length) return null;
   return {
     contactName, address: s.address!.trim(), city: s.city!.trim(), state: s.pickupState!.trim(), pincode: s.pickupPincode!,
-    lat: point.lat, lng: point.lng, category: s.adloggsOrderCategory!,
+    lat: point.lat, lng: point.lng, category: category!,
   };
 }
 
@@ -196,7 +217,7 @@ export function adloggsIneligibleStores(
 ): string[] {
   const missingWeight = new Set(products.filter(p => typeof p.shippingWeightKg !== "number" || !(p.shippingWeightKg > 0)).map(p => String(p.seller)));
   return sellers.filter(s => !s.pickupState?.trim() || !s.pickupPincode || !PINCODE.test(s.pickupPincode)
-    || !s.adloggsOrderCategory || !(ADLOGGS_ORDER_CATEGORIES as readonly string[]).includes(s.adloggsOrderCategory)
+    || !normalizeAdloggsCategory(s.adloggsOrderCategory)
     || missingWeight.has(String(s._id)))
     .map(s => s.storeName || "A store");
 }

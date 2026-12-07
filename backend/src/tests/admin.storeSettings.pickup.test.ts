@@ -38,7 +38,8 @@ test("form rules: blanks are skipped, filled values must be valid", () => {
     assert.equal(pickupFieldsFromForm({ pickupPincode }).ok, false, String(pickupPincode));
   }
   assert.equal(pickupFieldsFromForm({ pickupState: "x".repeat(101) }).ok, false);
-  assert.equal(pickupFieldsFromForm({ adloggsOrderCategory: "Electronics" }).ok, false);
+  assert.deepEqual(pickupFieldsFromForm({ adloggsOrderCategory: " Electronics " }), { ok: true, set: { adloggsOrderCategory: "Electronics" } }, "any category text");
+  for (const adloggsOrderCategory of ["x", "y".repeat(61), "<i>Gold</i>"]) assert.equal(pickupFieldsFromForm({ adloggsOrderCategory }).ok, false, adloggsOrderCategory);
   assert.equal(pickupFieldsFromForm({ pickupState: { $ne: "" } }).ok, false, "objects are rejected");
 });
 
@@ -85,7 +86,7 @@ test("PUT rejects an invalid value before saving anything", async t => {
   t.mock.method(Seller, "updateOne", async () => ({ matchedCount: 1 }));
   const write = t.mock.method(Seller, "findByIdAndUpdate", async () => { throw new Error("must not save"); });
   const create = t.mock.method(Seller, "create", async () => { throw new Error("must not create"); });
-  for (const bad of [{ pickupPincode: "123" }, { adloggsOrderCategory: "Electronics" }, { pickupState: "x".repeat(101) }]) {
+  for (const bad of [{ pickupPincode: "123" }, { adloggsOrderCategory: "<b>x</b>" }, { pickupState: "x".repeat(101) }]) {
     const res = await run(updateAdminStoreSettings, { storeName: "Hello Local Admin Store", ...bad });
     assert.equal(res.statusCode, 400, JSON.stringify(bad));
     assert.equal(res.body.success, false);
@@ -97,8 +98,8 @@ test("PUT rejects an invalid value before saving anything", async t => {
 test("UI: Admin Store Settings shows and sends the three pickup fields", () => {
   const page = fs.readFileSync(path.join(__dirname, "..", "..", "..", "frontend", "src", "modules", "admin", "pages", "AdminStoreSettings.tsx"), "utf8");
   assert.match(page, /Pickup details for delivery partner/);
-  for (const key of ["pickupPincode: pickupPincode.trim()", "pickupState: pickupState.trim()", "adloggsOrderCategory,"]) assert.ok(page.includes(key), key);
-  assert.match(page, /<option value="Grocery">Grocery<\/option>/);
-  assert.match(page, /<option value="Food and Beverage">Food and Beverage<\/option>/);
+  for (const key of ["pickupPincode: pickupPincode.trim()", "pickupState: pickupState.trim()", "adloggsOrderCategory: normalizeDeliveryCategory(adloggsOrderCategory) ?? \"\","]) assert.ok(page.includes(key), key);
+  assert.match(page, /list="admin-store-delivery-categories"/, "free text with suggestions");
+  assert.match(page, /DELIVERY_CATEGORY_SUGGESTIONS\.map/);
   assert.match(page, /const PINCODE_PATTERN = \/\^\[1-9\]\[0-9\]\{5\}\$\//);
 });

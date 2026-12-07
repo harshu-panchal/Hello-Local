@@ -51,7 +51,7 @@ export interface ISeller extends Document {
   pickupPincode?: string;
   pickupState?: string;
   /** Adloggs order category for this seller's goods, set explicitly by an admin. */
-  adloggsOrderCategory?: "Food and Beverage" | "Grocery";
+  adloggsOrderCategory?: string;
 
   // Payment Details
   accountName?: string;
@@ -252,9 +252,12 @@ const SellerSchema = new Schema<ISeller>(
       type: Boolean,
     },
 
+    // Goods category sent to the delivery partner. Free text (validated by
+    // normalizeAdloggsCategory before saving); e.g. "Grocery", "Jewellery & Accessories".
     adloggsOrderCategory: {
       type: String,
-      enum: ['Food and Beverage', 'Grocery'],
+      trim: true,
+      maxlength: [60, 'Goods category must be at most 60 characters'],
     },
 
     // Payment Details

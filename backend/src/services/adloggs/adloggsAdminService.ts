@@ -4,7 +4,7 @@ import Seller from "../../models/Seller";
 import { AdloggsClient } from "./adloggsClient";
 import { adloggsCapabilities } from "./adloggsConfig";
 import { AdloggsError } from "./adloggsErrors";
-import { ADLOGGS_ORDER_CATEGORIES } from "./adloggsPayload";
+import { normalizeAdloggsCategory, ADLOGGS_CATEGORY_MIN_LENGTH, ADLOGGS_CATEGORY_MAX_LENGTH } from "./adloggsPayload";
 import { normalizeShippingWeight } from "../../utils/shippingWeight";
 
 /**
@@ -62,6 +62,8 @@ export async function checkAdloggsWallet(client = new AdloggsClient(), now = new
   }
 }
 
+const CATEGORY_MESSAGE = `Goods category must be ${ADLOGGS_CATEGORY_MIN_LENGTH}–${ADLOGGS_CATEGORY_MAX_LENGTH} characters of plain text (for example "Grocery" or "Jewellery & Accessories").`;
+
 /**
  * Pickup fields from a settings form. Blank values are skipped (left unchanged);
  * filled values must be valid. Returns the fields to save, or an error message.
@@ -81,8 +83,9 @@ export function pickupFieldsFromForm(input: { pickupPincode?: unknown; pickupSta
     set.pickupState = state;
   }
   if (category) {
-    if (!(ADLOGGS_ORDER_CATEGORIES as readonly string[]).includes(category)) return { ok: false, message: `Goods category must be one of: ${ADLOGGS_ORDER_CATEGORIES.join(", ")}.` };
-    set.adloggsOrderCategory = category;
+    const normalized = normalizeAdloggsCategory(input.adloggsOrderCategory);
+    if (!normalized) return { ok: false, message: CATEGORY_MESSAGE };
+    set.adloggsOrderCategory = normalized;
   }
   return { ok: true, set };
 }
@@ -106,8 +109,9 @@ export async function updateSellerAdloggsProfile(sellerId: string, body: any): P
     set.pickupState = body.pickupState.trim();
   }
   if ("adloggsOrderCategory" in body) {
-    if (!(ADLOGGS_ORDER_CATEGORIES as readonly string[]).includes(body.adloggsOrderCategory)) return { ok: false, message: `adloggsOrderCategory must be one of: ${ADLOGGS_ORDER_CATEGORIES.join(", ")}.`, status: 400 };
-    set.adloggsOrderCategory = body.adloggsOrderCategory;
+    const category = normalizeAdloggsCategory(body.adloggsOrderCategory);
+    if (!category) return { ok: false, message: CATEGORY_MESSAGE, status: 400 };
+    set.adloggsOrderCategory = category;
   }
   const result = await Seller.updateOne({ _id: sellerId }, { $set: set }, { runValidators: true });
   return result.matchedCount ? { ok: true, message: "Seller Adloggs pickup profile updated." } : { ok: false, message: "Seller not found.", status: 404 };

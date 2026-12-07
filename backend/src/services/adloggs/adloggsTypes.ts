@@ -37,7 +37,8 @@ export interface AdloggsCreateOrderRequest {
   pickup_otp?: number;
   delivery_otp?: number;
   return_otp?: number;
-  order_category: "Food and Beverage" | "Grocery";
+  /** Goods category, free text (Adloggs confirmed any text is accepted; the doc lists "Food and Beverage" / "Grocery" as examples). */
+  order_category: string;
   order_total_price: string;
   order_total_weight_in_kg: string;
   items: Array<{ name: string; quantity: string; price: string }>;

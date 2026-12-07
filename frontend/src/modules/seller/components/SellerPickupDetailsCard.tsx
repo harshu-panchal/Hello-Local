@@ -6,8 +6,7 @@ import { useToast } from "../../../context/ToastContext";
 import { SellerCard } from "./common/SellerCard";
 import { SellerFormField } from "./common/SellerFormField";
 import { SellerButton } from "./common/SellerButton";
-
-const CATEGORIES = ["Grocery", "Food and Beverage"] as const;
+import { DELIVERY_CATEGORY_HINT, DELIVERY_CATEGORY_MAX_LENGTH, DELIVERY_CATEGORY_SUGGESTIONS, normalizeDeliveryCategory } from "../../../utils/deliveryCategory";
 const inputClass = "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[42px]";
 
 /**
@@ -89,14 +88,15 @@ export default function SellerPickupDetailsCard({ storeLatitude, storeLongitude 
   }, [loaded, mapsReady, lat, lng]);
 
   const pincodeValid = /^[1-9][0-9]{5}$/.test(pickupPincode);
-  const canSave = pincodeValid && pickupState.trim().length > 0 && !!adloggsOrderCategory;
+  const category = normalizeDeliveryCategory(adloggsOrderCategory);
+  const canSave = pincodeValid && pickupState.trim().length > 0 && !!category;
 
   const save = async () => {
     if (!canSave || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const response = await updateSellerPickupProfile({ pickupPincode, pickupState: pickupState.trim(), adloggsOrderCategory });
+      const response = await updateSellerPickupProfile({ pickupPincode, pickupState: pickupState.trim(), adloggsOrderCategory: category! });
       showToast(response.message || "Pickup details saved.", "success");
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || "Could not save pickup details.");
@@ -135,10 +135,15 @@ export default function SellerPickupDetailsCard({ storeLatitude, storeLongitude 
             <input className={inputClass} maxLength={100} value={pickupState} onChange={e => setState(e.target.value)} placeholder="e.g. Tamil Nadu" />
           </SellerFormField>
           <SellerFormField label="What you sell">
-            <select className={inputClass} value={adloggsOrderCategory} onChange={e => setCategory(e.target.value)}>
-              <option value="">Select…</option>
-              {CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
-            </select>
+            <input className={inputClass} list="seller-delivery-categories" maxLength={DELIVERY_CATEGORY_MAX_LENGTH} value={adloggsOrderCategory}
+              onChange={e => setCategory(e.target.value)} placeholder="e.g. Grocery, Jewellery & Accessories"
+              aria-invalid={!!adloggsOrderCategory.trim() && !category} aria-describedby="seller-delivery-category-hint" />
+            <datalist id="seller-delivery-categories">
+              {DELIVERY_CATEGORY_SUGGESTIONS.map(option => <option key={option} value={option} />)}
+            </datalist>
+            <p id="seller-delivery-category-hint" className={`mt-1 text-[11px] ${adloggsOrderCategory.trim() && !category ? "text-red-600" : "text-slate-400"}`}>
+              {adloggsOrderCategory.trim() && !category ? "Use 2–60 characters of plain text." : DELIVERY_CATEGORY_HINT}
+            </p>
           </SellerFormField>
           {error && <p role="alert" className="md:col-span-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
           <div className="md:col-span-3 flex justify-end">

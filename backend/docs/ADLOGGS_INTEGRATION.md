@@ -63,7 +63,7 @@ Rules: default off; exact environment value; hosts from a fixed map (no URL vari
 
 ## 4. Data requirements
 
-Added (optional, no defaults, nothing back-filled or inferred): `Seller.pickupPincode`, `Seller.pickupState`, `Seller.adloggsOrderCategory` (Food and Beverage | Grocery — set by an admin via `PUT /api/v1/admin/delivery-providers/adloggs/sellers/:sellerId/profile`), `Product.shippingWeightKg` (per unit; `pack` text is never parsed). Missing data blocks only the affected booking, with the reason recorded on the intent. `country_name` is "India" (platform is India-only: INR, +91, 6-digit pincodes). Customer pincode `000000` (legacy default) is rejected. Pickup data is frozen on the shipment (`adloggs.pickupSnapshot`) at the first booking attempt and reused on retries.
+Added (optional, no defaults, nothing back-filled or inferred): `Seller.pickupPincode`, `Seller.pickupState`, `Seller.adloggsOrderCategory` (free-text goods category, 2–60 characters, e.g. "Grocery" or "Jewellery & Accessories" — set by the seller or an admin via `PUT /api/v1/admin/delivery-providers/adloggs/sellers/:sellerId/profile`), `Product.shippingWeightKg` (per unit; `pack` text is never parsed). Missing data blocks only the affected booking, with the reason recorded on the intent. `country_name` is "India" (platform is India-only: INR, +91, 6-digit pincodes). Customer pincode `000000` (legacy default) is rejected. Pickup data is frozen on the shipment (`adloggs.pickupSnapshot`) at the first booking attempt and reused on retries.
 
 ## 5. Booking lifecycle and unknown outcomes
 
@@ -179,7 +179,7 @@ Then: flip `ADLOGGS_PRODUCTION_ACTIVATION_ALLOWED` and `ADDLOGS_INTEGRATION_AVAI
 4. Webhook authentication mechanism. — blocks webhooks
 5. Webhook retry / acknowledgement contract, event ids, timestamps. — blocks webhooks
 6. Seller merchant registration (`partner_merchant_id`) requirements. — optional field unused
-7. Supported product categories beyond "Food and Beverage", "Grocery". — category mapping
+7. Supported product categories beyond "Food and Beverage", "Grocery". — RESOLVED: Adloggs confirmed `order_category` accepts any text.
 8. Weight requirements and limits. — booking
 9. `pickup_date_time` semantics (requested pickup time? earliest? deadline?), timezone (we send IST `YYYY-MM-DD HH:mm`), allowed lead time, behaviour when it passes. — **blocks booking**: `ADLOGGS_PICKUP_WINDOW_MINUTES` stays unset until answered and approved
 10. Rate limits. — polling/serviceability tuning
@@ -226,7 +226,7 @@ Cancelled items are excluded before allocation; a partial cancellation re-alloca
 3. Webhook: we register our URL in the Adloggs dashboard. The authentication header/secret is still unspecified, so webhooks stay disabled; status comes from polling.
 4. Duplicates: "the same id is enough". No lookup by `partner_order_id` was offered, so unknown booking outcomes keep the evidence-based admin process.
 5. Multi-vendor: send each seller's pickup location with each order (one account, no per-seller merchant ID required).
-6. Categories and weight: "any legal category and weight". The API enum still lists only "Food and Beverage" and "Grocery", so the code keeps that list until Adloggs documents more values.
+6. Categories and weight: "any legal category and weight". Adloggs later confirmed `order_category` accepts any text, so the category is free text (2–60 characters, no markup or control characters; `normalizeAdloggsCategory`). The UI suggests common values (Grocery, Food and Beverage, Jewellery & Accessories, ...).
 7. COD: "it will be handled". No technical COD documentation was given, so COD stays disabled.
 8. OTPs: Hello Local creates them and sends them. Implemented: three random 4-digit codes per shipment (pickup, delivery, return), created once and reused on retries, sent as integers. The customer sees only the delivery code, and the seller only the pickup code (and the return code during a return). Admins and couriers see none. They are never stored in webhook receipts or status history.
 9. Rate limits and polling: "according to us". We use a 2-minute poll, a 10 s timeout and backoff.

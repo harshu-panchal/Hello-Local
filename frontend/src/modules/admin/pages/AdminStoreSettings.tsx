@@ -8,6 +8,7 @@ import {
 import SellerServiceMap from "../components/SellerServiceMap";
 import { useJsApiLoader } from "@react-google-maps/api";
 import { GOOGLE_MAPS_PLACES_LIBRARIES, reverseGeocode } from "../../../utils/googleGeocode";
+import { DELIVERY_CATEGORY_HINT, DELIVERY_CATEGORY_MAX_LENGTH, DELIVERY_CATEGORY_SUGGESTIONS, normalizeDeliveryCategory } from "../../../utils/deliveryCategory";
 
 // Same rule the server applies to delivery-partner pickup pincodes.
 const PINCODE_PATTERN = /^[1-9][0-9]{5}$/;
@@ -95,6 +96,11 @@ export default function AdminStoreSettings() {
       return;
     }
 
+    if (adloggsOrderCategory.trim() && !normalizeDeliveryCategory(adloggsOrderCategory)) {
+      showToast("Goods category must be 2–60 characters of plain text", "error");
+      return;
+    }
+
     if (isNaN(latitude) || latitude < -90 || latitude > 90) {
       showToast("Please enter a valid latitude between -90 and 90", "error");
       return;
@@ -121,7 +127,8 @@ export default function AdminStoreSettings() {
         serviceRadiusKm,
         pickupPincode: pickupPincode.trim(),
         pickupState: pickupState.trim(),
-        adloggsOrderCategory,
+        // Blank = unchanged on the server; otherwise the cleaned-up text
+        adloggsOrderCategory: normalizeDeliveryCategory(adloggsOrderCategory) ?? "",
       });
 
       if (res.success) {
@@ -503,15 +510,25 @@ export default function AdminStoreSettings() {
                       <label className="block text-xs font-bold text-neutral-700 mb-1.5 uppercase tracking-wider">
                         Goods Category
                       </label>
-                      <select
+                      <input
+                        type="text"
+                        list="admin-store-delivery-categories"
+                        maxLength={DELIVERY_CATEGORY_MAX_LENGTH}
                         value={adloggsOrderCategory}
                         onChange={(e) => setAdloggsOrderCategory(e.target.value)}
+                        placeholder="e.g. Grocery"
+                        aria-invalid={!!adloggsOrderCategory.trim() && !normalizeDeliveryCategory(adloggsOrderCategory)}
+                        title={DELIVERY_CATEGORY_HINT}
                         className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 transition-all font-medium bg-white"
-                      >
-                        <option value="">Select…</option>
-                        <option value="Grocery">Grocery</option>
-                        <option value="Food and Beverage">Food and Beverage</option>
-                      </select>
+                      />
+                      <datalist id="admin-store-delivery-categories">
+                        {DELIVERY_CATEGORY_SUGGESTIONS.map((option) => (
+                          <option key={option} value={option} />
+                        ))}
+                      </datalist>
+                      {!!adloggsOrderCategory.trim() && !normalizeDeliveryCategory(adloggsOrderCategory) && (
+                        <p className="mt-1 text-[11px] text-red-600">Use 2–60 characters of plain text.</p>
+                      )}
                     </div>
                   </div>
                 </div>
