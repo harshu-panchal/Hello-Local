@@ -31,6 +31,8 @@ export interface RouteResult {
   serviceable: boolean;
   reason?: "MISSING_DATA" | "NOT_SERVICEABLE" | "PROVIDER_ERROR";
   message?: string;
+  /** Adloggs said "currently not available": a passing state (no rider right now), not a coverage gap. */
+  temporary?: boolean;
   estimatedPrice: number | null;
   distanceKm: number | null;
 }
@@ -44,6 +46,15 @@ export interface CheckoutServiceability {
 }
 
 export const SERVICEABILITY_TTL_MS = 2 * 60 * 1000;
+
+/**
+ * Adloggs' answer when no (COD-capable) rider is free at that moment. Observed live on
+ * 7 Dec 2026 flipping between this and "available" for the same route within seconds.
+ */
+export const ADLOGGS_TEMPORARILY_UNAVAILABLE_CODE = "currently_service_not_available";
+export function isTemporarilyUnavailable(answer: { code?: string | null; message?: string | null }): boolean {
+  return answer.code === ADLOGGS_TEMPORARILY_UNAVAILABLE_CODE || /currently service not available/i.test(answer.message || "");
+}
 const MAX_CONCURRENCY = 3;
 const MAX_ROUTES = 20;
 const PINCODE = /^[1-9][0-9]{5}$/;
@@ -83,6 +94,10 @@ async function checkRoute(client: AdloggsClient, route: RouteInput, now: number)
       delivery_lat: route.deliveryLat!, delivery_long: route.deliveryLng!, delivery_pincode: route.deliveryPincode!,
       utc_offset: INDIA_UTC_OFFSET_MINUTES, payment_type: route.paymentType,
     });
+    if (!answer.available && isTemporarilyUnavailable(answer)) {
+      // Passing state: never cached, so the next check asks Adloggs again.
+      return { ...base, serviceable: false, reason: "NOT_SERVICEABLE", message: answer.message, temporary: true };
+    }
     result = answer.available
       ? { ...base, serviceable: true, estimatedPrice: answer.estimatedPrice, distanceKm: answer.distanceKm }
       : { ...base, serviceable: false, reason: "NOT_SERVICEABLE", message: answer.message };

@@ -11,6 +11,7 @@ import { adloggsCapabilities } from "./adloggsConfig";
 import { AdloggsError } from "./adloggsErrors";
 import { allocateCodCollectible, buildAdloggsCreatePayload, generateShipmentOtps, INDIA_UTC_OFFSET_MINUTES } from "./adloggsPayload";
 import { safeTrackingUrl } from "./adloggsStatus";
+import { isTemporarilyUnavailable } from "./adloggsServiceability";
 import {
   claimBookingIntent, markBookingSubmitting, markBookingOutcomeUnknown, recordBookingIntentFailure, sweepStaleSubmissions,
 } from "../bookingIntentService";
@@ -30,6 +31,9 @@ export type BookingRunOutcome =
   | "DISABLED" | "IDLE" | "STALE" | "NOT_READY" | "UNSERVICEABLE" | "REJECTED" | "BOOKED" | "OUTCOME_UNKNOWN" | "LATE_EVIDENCE";
 
 const MINUTE = 60_000;
+/** "No rider right now" flips back fast: retry every few minutes for about two hours. */
+export const TEMPORARY_UNAVAILABLE_RETRY_MS = 4 * MINUTE;
+export const TEMPORARY_UNAVAILABLE_MAX_ATTEMPTS = 30;
 const money = (value: number | null) => (value === null || !Number.isFinite(value) ? null : Math.round(value * 100) / 100);
 
 /** $set fragment that queues a provider cancellation (never sent here). */
@@ -52,8 +56,8 @@ export async function runAdloggsBookingOnce(options: { client?: AdloggsClient; n
   const shipment: any = await Shipment.findById(shipmentId).lean();
   if (!shipment || shipment.bookingIntent?.leaseToken !== token) return { outcome: "STALE", shipmentId };
 
-  const fail = async (detail: string, retryable: boolean, retryAfterMs: number, outcome: BookingRunOutcome) => {
-    await recordBookingIntentFailure(shipmentId, token, { reason: detail, retryable, retryAfterMs, now });
+  const fail = async (detail: string, retryable: boolean, retryAfterMs: number, outcome: BookingRunOutcome, maxAttempts?: number) => {
+    await recordBookingIntentFailure(shipmentId, token, { reason: detail, retryable, retryAfterMs, now, ...(maxAttempts ? { maxAttempts } : {}) });
     return { outcome, shipmentId, detail };
   };
 
@@ -105,7 +109,14 @@ export async function runAdloggsBookingOnce(options: { client?: AdloggsClient; n
       delivery_lat: payload.delivery_lat, delivery_long: payload.delivery_long, delivery_pincode: payload.delivery_address_details.pincode,
       utc_offset: INDIA_UTC_OFFSET_MINUTES, payment_type: cod ? "COD" : "Online",
     });
-    if (!availability.available) return fail(`Route not serviceable: ${availability.message}`, true, 30 * MINUTE, "UNSERVICEABLE");
+    if (!availability.available) {
+      // "Currently not available" = no rider free right now: retry soon and keep trying longer.
+      if (isTemporarilyUnavailable(availability)) {
+        return fail(`No Adloggs rider available right now ("${availability.message}"). Retrying automatically every few minutes.`,
+          true, TEMPORARY_UNAVAILABLE_RETRY_MS, "UNSERVICEABLE", TEMPORARY_UNAVAILABLE_MAX_ATTEMPTS);
+      }
+      return fail(`Route not serviceable: ${availability.message}`, true, 30 * MINUTE, "UNSERVICEABLE");
+    }
     estimatedPrice = availability.estimatedPrice;
   } catch (error) {
     const reason = error instanceof AdloggsError ? error.message : "Serviceability check failed.";
@@ -405,9 +416,11 @@ export async function resolveUnknownBookingOutcome(shipmentId: string, request: 
 export type RetryFailedBookingResult = { ok: true; message: string } | { ok: false; status: number; message: string };
 
 /**
- * Admin retry of a booking that FAILED. A FAILED intent only comes from a
- * definitive outcome (Adloggs refused it, or our own data check stopped it
- * before sending), so no Adloggs order exists and a retry cannot double-book.
+ * Admin retry of a booking that FAILED, or "try now" for one that is RETRYING.
+ * Both states only come from definitive outcomes (Adloggs refused it, or our
+ * own check stopped it before sending), so no Adloggs order exists and a retry
+ * cannot double-book. RETRYING: the next automatic attempt is brought forward.
+ * FAILED: re-queued as below.
  * Guarded atomically: still FAILED, still ready for pickup, never booked. The
  * frozen pickup snapshot is cleared so corrected store data is used; the same
  * partner_order_id is kept. Audited with the acting admin and the old error.
@@ -419,9 +432,24 @@ export async function retryFailedBooking(shipmentId: string, request: { adminId:
   const current: any = await Shipment.findById(shipmentId).select("deliveryProvider status bookingIntent adloggs.orderUuid").lean();
   if (!current) return { ok: false, status: 404, message: "Shipment not found." };
   if (current.deliveryProvider !== "ADDLOGS") return { ok: false, status: 409, message: "Only Adloggs bookings can be retried." };
-  if (current.bookingIntent?.state !== "FAILED") return { ok: false, status: 409, message: "Only a failed booking can be retried." };
+  const state = current.bookingIntent?.state;
+  if (state !== "FAILED" && state !== "RETRYABLE_FAILURE") return { ok: false, status: 409, message: "Only a failed or retrying booking can be retried." };
   if (current.adloggs?.orderUuid) return { ok: false, status: 409, message: "This shipment already has an Adloggs order; it cannot be booked again." };
   if (current.status !== "READY_FOR_PICKUP") return { ok: false, status: 409, message: "The shipment is no longer waiting for pickup (cancelled or moved on)." };
+
+  // Already retrying: just bring the next automatic attempt forward to now (same intent, same counters).
+  if (state === "RETRYABLE_FAILURE") {
+    const soon = await Shipment.updateOne(
+      { _id: shipmentId, deliveryProvider: "ADDLOGS", status: "READY_FOR_PICKUP", "bookingIntent.state": "RETRYABLE_FAILURE", "adloggs.orderUuid": { $exists: false } },
+      {
+        $set: { "bookingIntent.nextAttemptAt": now, "bookingIntent.updatedAt": now },
+        $push: { "adloggs.adminActions": { action: "RETRY_BOOKING_NOW", at: now, adminId: mongoose.Types.ObjectId.isValid(request.adminId) ? new mongoose.Types.ObjectId(request.adminId) : undefined,
+          note: reason, evidence: String(current.bookingIntent?.lastError ?? "").slice(0, 500) || undefined, outcome: "ATTEMPT_NOW" } },
+      },
+    );
+    if (!soon.modifiedCount) return { ok: false, status: 409, message: "The shipment changed meanwhile. Refresh and try again." };
+    return { ok: true, message: "Trying Adloggs again now. Refresh in a minute to see the result." };
+  }
 
   const result = await Shipment.updateOne(
     { _id: shipmentId, deliveryProvider: "ADDLOGS", status: "READY_FOR_PICKUP", "bookingIntent.state": "FAILED", "adloggs.orderUuid": { $exists: false } },

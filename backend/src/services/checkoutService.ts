@@ -51,7 +51,7 @@ export async function precheckAdloggsCheckout(body: any): Promise<CheckoutServic
     if (paymentMethod === "COD" && verification.routes.some(route => /cod is not allowed/i.test(route.message || ""))) {
       orderError("Cash on delivery isn't available with our delivery partner right now. Please pay online.", 409);
     }
-    orderError(serviceabilityMessage(verification, sellers as any[], products as any[]), 409);
+    orderError(serviceabilityMessage(verification, sellers as any[], products as any[], paymentMethod), 409);
   }
   return verification;
 }
@@ -108,6 +108,7 @@ export function serviceabilityMessage(
   verification: CheckoutServiceability,
   sellers: Array<{ _id: unknown; storeName?: string }>,
   products: Array<{ seller: unknown; productName?: string }>,
+  paymentMethod: string = "COD",
 ): string {
   const failed = verification.routes.filter(route => !route.serviceable);
   // No answer at all (or the partner failed): a temporary problem, worth retrying.
@@ -119,6 +120,12 @@ export function serviceabilityMessage(
   }
   if (failed.some(route => route.reason === "MISSING_DATA" && /^Delivery location/.test(route.message || ""))) {
     return "Please pin your delivery location on the map and try again.";
+  }
+  // No rider free right now (seen flipping within seconds, mostly for COD): a passing state, not the address.
+  if (failed.some(route => route.temporary)) {
+    return paymentMethod === "COD"
+      ? "Cash on delivery isn't available right now. Please try again in a few minutes or pay online."
+      : "Delivery isn't available right now. Please try again in a few minutes.";
   }
   const blockedSellers = new Set(failed.map(route => route.sellerId));
   if (failed.some(route => route.reason === "MISSING_DATA")) {

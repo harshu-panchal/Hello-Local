@@ -43,6 +43,8 @@ function ShipmentPanel({ row, onClose, onDecide, onResolve, onResync, resyncing,
   const decisions = cancellationActions(row);
   // A failed booking never reached Adloggs as an order, so it may be retried once the cause is fixed.
   const failedBooking = row.bookingIntent?.state === "FAILED" && !!ext && !ext.orderUuid && row.status === "READY_FOR_PICKUP";
+  // Still retrying automatically: show why, and allow the next attempt to run now.
+  const retryingBooking = row.bookingIntent?.state === "RETRYABLE_FAILURE" && !!ext && !ext.orderUuid && row.status === "READY_FOR_PICKUP";
   const [confirmRetry, setConfirmRetry] = useState(false);
   const steps = [
     ...(row.timeline ?? []).map(step => ({ at: step.at, label: step.label, source: "Hello Local" })),
@@ -118,6 +120,20 @@ function ShipmentPanel({ row, onClose, onDecide, onResolve, onResync, resyncing,
                   </button>
                 </div>
               )}
+            </section>
+          )}
+
+          {retryingBooking && (
+            <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-800">Booking is being retried</h3>
+              <p className="text-xs text-amber-900">Adloggs couldn't take this booking yet. We keep trying automatically; nothing is booked twice.</p>
+              {row.bookingIntent?.lastError && (
+                <p className="rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-amber-900 break-words"><span className="font-semibold">Last answer: </span>{row.bookingIntent.lastError}</p>
+              )}
+              <button type="button" onClick={onRetry} disabled={retrying}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50">
+                {retrying ? "Trying…" : "Try again now"}
+              </button>
             </section>
           )}
 
@@ -223,7 +239,8 @@ export default function DeliveryPartnerShipments() {
     if (retrying) return;
     setRetrying(true);
     try {
-      const response = await retryAdloggsBooking(row.id, "Retry from Delivery Partner → Shipments after fixing the cause.");
+      const response = await retryAdloggsBooking(row.id, row.bookingIntent?.state === "RETRYABLE_FAILURE"
+        ? "Try now from Delivery Partner → Shipments." : "Retry from Delivery Partner → Shipments after fixing the cause.");
       showToast(response.message, "success");
       void load();
     } catch (err: any) {
