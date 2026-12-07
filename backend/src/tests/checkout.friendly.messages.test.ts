@@ -50,7 +50,7 @@ test("address really outside the delivery area: names the store and offers both 
 
 test("checkout uses these messages; every refusal check is unchanged", () => {
   assert.match(src, /orderError\(cannotDeliverItemsMessage\(blockedItems\), 409\);/);
-  assert.match(src, /orderError\(serviceabilityMessage\(verification, sellers as any\[\], products as any\[\]\), 409\);/);
+  assert.match(src, /orderError\(serviceabilityMessage\(verification, sellers as any\[\], products as any\[\], paymentMethod\), 409\);/);
   assert.match(src, /if \(ineligible\.length\) \{/, "ineligible stores are still refused");
   assert.match(src, /Cash on delivery isn't available with our delivery partner right now\. Please pay online\./);
   assert.match(src, /isn't accepting orders right now\. Please remove its items to continue\./);
