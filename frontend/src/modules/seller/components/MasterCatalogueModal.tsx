@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../utils/shippingWeight";
+import { shippingWeightWarning } from "../../../utils/shippingWeight";
 import {
   getMasterCatalogue,
   exportMasterCatalogueCsv,

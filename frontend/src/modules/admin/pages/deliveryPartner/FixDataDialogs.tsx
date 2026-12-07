@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../../utils/shippingWeight";
+import { shippingWeightWarning } from "../../../../utils/shippingWeight";
 import { useToast } from "../../../../context/ToastContext";
 import {
   getAdloggsReadiness,
