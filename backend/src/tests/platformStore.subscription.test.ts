@@ -56,7 +56,7 @@ test("every customer listing, store/product page and checkout use the shared rul
   for (const file of ["modules/seller/controllers/productController.ts", "modules/seller/controllers/sellerBulkProductController.ts", "modules/seller/controllers/sellerMasterCatalogController.ts"]) {
     assert.match(src(file), /\.select\("status subscription isPlatformStore"\)/, file);
   }
-  assert.match(src("services/checkoutService.ts"), /is not currently accepting orders due to an inactive or expired subscription/, "other sellers are still blocked at checkout");
+  assert.match(src("services/checkoutService.ts"), /isn't accepting orders right now\. Please remove its items to continue\./, "other sellers are still blocked at checkout");
 });
 
 test("admin store lookup prefers the flag, then the old way; startup marks it once", async t => {

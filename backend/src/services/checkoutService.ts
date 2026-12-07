@@ -10,7 +10,7 @@ import { orderError } from "./orderTransactionService";
 import { priceOrder } from "./orderPricingService";
 import { resolveProviderForNewOrder, getDeliveryProviderState } from "./deliveryProviderService";
 import { CheckoutServiceability, checkCheckoutServiceability, routesForCheckout, verificationCovers } from "./adloggs/adloggsServiceability";
-import { adloggsIneligibleStores } from "./adloggs/adloggsPayload";
+import { adloggsIneligibleStores, missingPickupDetails } from "./adloggs/adloggsPayload";
 import { adloggsCapabilities } from "./adloggs/adloggsConfig";
 
 /**
@@ -26,12 +26,18 @@ export async function precheckAdloggsCheckout(body: any): Promise<CheckoutServic
   const productIds = (Array.isArray(body?.items) ? body.items : [])
     .map((item: any) => String(item?.product?.id || item?.product?._id || item?.productId || ""))
     .filter((id: string) => mongoose.Types.ObjectId.isValid(id));
-  const products = await Product.find({ _id: { $in: productIds } }).select("seller shippingWeightKg").lean();
+  const products = await Product.find({ _id: { $in: productIds } }).select("seller shippingWeightKg productName").lean();
   const sellers = await Seller.find({ _id: { $in: [...new Set(products.map((p: any) => String(p.seller)))] } })
     .select("storeName location latitude longitude pickupPincode pickupState adloggsOrderCategory").lean();
   // Ineligible sellers/products are never committed to Adloggs (no validation bypass).
+  // The customer is told which ITEMS to remove (they cannot fix a store's setup).
   const ineligible = adloggsIneligibleStores(sellers as any[], products as any[]);
-  if (ineligible.length) orderError(`Delivery is not available yet from: ${ineligible.join(", ")}.`, 409);
+  if (ineligible.length) {
+    const unreadyStores = new Set(sellers.filter((seller: any) => missingPickupDetails(seller).length).map((seller: any) => String(seller._id)));
+    const blockedItems = products.filter((product: any) => unreadyStores.has(String(product.seller))
+      || !(typeof product.shippingWeightKg === "number" && product.shippingWeightKg > 0)).map((product: any) => product.productName);
+    orderError(cannotDeliverItemsMessage(blockedItems), 409);
+  }
   const latitude = Number(body?.address?.latitude);
   const longitude = Number(body?.address?.longitude);
   const verification = await checkCheckoutServiceability(
@@ -41,11 +47,55 @@ export async function precheckAdloggsCheckout(body: any): Promise<CheckoutServic
     if (paymentMethod === "COD" && verification.routes.some(route => /cod is not allowed/i.test(route.message || ""))) {
       orderError("Cash on delivery isn't available with our delivery partner right now. Please pay online.", 409);
     }
-    const names = new Map(sellers.map((seller: any) => [String(seller._id), seller.storeName]));
-    const blocked = verification.routes.filter(route => !route.serviceable).map(route => names.get(route.sellerId) || "A store");
-    orderError(`Delivery is not available to your address from: ${blocked.join(", ") || "one or more stores"}.`, 409);
+    orderError(serviceabilityMessage(verification, sellers as any[], products as any[]), 409);
   }
   return verification;
+}
+
+/** "Bracelet", "Bracelet and Ring", "Bracelet, Ring, Chain and 2 more". */
+function itemList(names: string[]): string {
+  const unique = [...new Set(names.filter(Boolean).map(name => `"${name}"`))];
+  if (unique.length <= 1) return unique[0] ?? "";
+  if (unique.length <= 3) return `${unique.slice(0, -1).join(", ")} and ${unique[unique.length - 1]}`;
+  return `${unique.slice(0, 3).join(", ")} and ${unique.length - 3} more`;
+}
+
+/** What to tell a customer whose cart has items that cannot be delivered right now. */
+export function cannotDeliverItemsMessage(productNames: string[]): string {
+  const list = itemList(productNames);
+  if (!list) return "Some items in your cart can't be delivered right now. Please remove them to continue.";
+  const many = new Set(productNames.filter(Boolean)).size > 1;
+  return `Sorry, ${list} can't be delivered right now. Please remove ${many ? "them" : "it"} to continue.`;
+}
+
+/**
+ * Plain-language reason for a failed delivery check, by its actual cause:
+ * the partner being unreachable is not the customer's address.
+ */
+export function serviceabilityMessage(
+  verification: CheckoutServiceability,
+  sellers: Array<{ _id: unknown; storeName?: string }>,
+  products: Array<{ seller: unknown; productName?: string }>,
+): string {
+  const failed = verification.routes.filter(route => !route.serviceable);
+  // No answer at all (or the partner failed): a temporary problem, worth retrying.
+  if (!failed.length || failed.some(route => route.reason === "PROVIDER_ERROR")) {
+    return "We couldn't confirm delivery right now. Please try again in a minute.";
+  }
+  if (failed.some(route => route.reason === "MISSING_DATA" && /^Delivery pincode/.test(route.message || ""))) {
+    return "Please add a valid 6-digit pincode to your delivery address and try again.";
+  }
+  if (failed.some(route => route.reason === "MISSING_DATA" && /^Delivery location/.test(route.message || ""))) {
+    return "Please pin your delivery location on the map and try again.";
+  }
+  const blockedSellers = new Set(failed.map(route => route.sellerId));
+  if (failed.some(route => route.reason === "MISSING_DATA")) {
+    // The store's own pickup location is incomplete: the customer can only remove its items.
+    return cannotDeliverItemsMessage(products.filter(product => blockedSellers.has(String(product.seller))).map(product => product.productName ?? ""));
+  }
+  const storeNames = sellers.filter(seller => blockedSellers.has(String(seller._id))).map(seller => seller.storeName).filter(Boolean) as string[];
+  const stores = storeNames.length ? itemList(storeNames).replace(/"/g, "") : "One of the stores in your cart";
+  return `${stores} can't deliver to this address. Try another address, or remove ${storeNames.length > 1 ? "their" : "its"} items.`;
 }
 
 async function read(query: any, session?: ClientSession) { return session ? query.session(session) : query; }
@@ -114,7 +164,8 @@ export async function prepareCheckout(userId: string, body: any, session?: Clien
     const sub = seller.subscription;
     const hasActiveSub = hasActiveSubscription(seller);
     if (!hasActiveSub && (sub || process.env.NODE_ENV !== 'test')) {
-      orderError(`${seller.storeName || 'A seller'} is not currently accepting orders due to an inactive or expired subscription.`, 403);
+      // The subscription is an internal reason; the customer only needs to know the store is closed for orders.
+      orderError(`${seller.storeName || 'A store in your cart'} isn't accepting orders right now. Please remove its items to continue.`, 403);
     }
     const lat = seller.location?.coordinates?.[1] ?? Number(seller.latitude);
     const lng = seller.location?.coordinates?.[0] ?? Number(seller.longitude);
