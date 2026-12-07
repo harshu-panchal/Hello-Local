@@ -172,6 +172,7 @@ router.get("/shipments/exceptions", shipmentController.getShipmentExceptionSumma
 router.get("/shipments/:id/reconciliation", shipmentController.getShipmentReconciliationView);
 router.post("/shipments/orders/:orderId/reconcile", shipmentController.reconcileOrderShipmentsNow);
 router.post("/shipments/:id/adloggs/resolve-outcome", adloggsController.resolveBookingOutcome);
+router.post("/shipments/:id/adloggs/retry-booking", adloggsController.retryBooking);
 router.post("/shipments/:id/adloggs/cancellation", adloggsController.resolveExternalCancellation);
 router.get("/shipments/:id/adloggs/rto-preview", adloggsController.getRtoPreview);
 

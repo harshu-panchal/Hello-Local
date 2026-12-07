@@ -14,6 +14,7 @@ import Shipment, { BookingIntentState, IBookingIntent } from "../models/Shipment
  *   OUTCOME_UNKNOWN leaves only by an admin resolution (verified provider order, or
  *   an explicit, audited "no booking exists").
  *   PENDING / CLAIMED / RETRYABLE_FAILURE ──shipment cancelled──▶ CANCELLED.
+ *   FAILED ──admin retry (audited; only with no provider order)──▶ PENDING. Workers never re-claim FAILED.
  *
  * A claim only means "one worker may try now". Only BOOKED means a provider
  * accepted the shipment, and only after a verified response (order_uuid).
@@ -26,7 +27,8 @@ const TRANSITIONS: Record<BookingIntentState, BookingIntentState[]> = {
   OUTCOME_UNKNOWN: ["BOOKED", "PENDING"], // admin resolution only
   BOOKED: [],
   RETRYABLE_FAILURE: ["CLAIMED", "FAILED", "CANCELLED"],
-  FAILED: [],
+  // Admin retry only (retryFailedBooking): a definitive failure means no provider order exists.
+  FAILED: ["PENDING"],
   CANCELLED: [],
 };
 export const TERMINAL_BOOKING_INTENT_STATES: BookingIntentState[] = ["BOOKED", "FAILED", "CANCELLED"];

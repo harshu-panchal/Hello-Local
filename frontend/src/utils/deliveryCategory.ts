@@ -1,20 +1,21 @@
 /**
- * Goods category sent to the delivery partner (Adloggs accepts any text).
- * Same rule as the server's normalizeAdloggsCategory: 2–60 characters,
- * no markup or control characters. The list is only suggestions.
+ * Goods category for the delivery partner. Any wording is allowed (2–60
+ * characters, no markup or control characters, same rule as the server).
+ * Adloggs' own categories come first; anything else is sent to Adloggs as
+ * "Others-<your text>" by the server.
  */
 export const DELIVERY_CATEGORY_SUGGESTIONS = [
   "Grocery",
   "Food and Beverage",
+  "Electronics",
+  "Electric",
+  "Pharma",
   "Fashion & Clothing",
   "Jewellery & Accessories",
-  "Electronics",
   "Home & Kitchen",
   "Beauty & Personal Care",
-  "Health & Pharmacy",
   "Books & Stationery",
   "Gifts",
-  "Others",
 ];
 
 export const DELIVERY_CATEGORY_MAX_LENGTH = 60;
@@ -26,7 +27,7 @@ export function normalizeDeliveryCategory(value: string): string | null {
   return text.length >= 2 && text.length <= DELIVERY_CATEGORY_MAX_LENGTH ? text : null;
 }
 
-export const DELIVERY_CATEGORY_HINT = 'Type anything, e.g. "Grocery" or "Jewellery & Accessories", or pick a suggestion.';
+export const DELIVERY_CATEGORY_HINT = 'Pick Grocery, Food and Beverage, Electronics, Electric or Pharma if it fits; otherwise type your own, e.g. "Jewellery & Accessories".';
 
 const PICKUP_PINCODE = /^[1-9][0-9]{5}$/;
 

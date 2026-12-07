@@ -49,6 +49,10 @@ export const resolveAdloggsBookingOutcome = async (shipmentId: string, body: {
   action: UnknownOutcomeAction; reason: string; evidence?: string; orderUuid?: string; providerReference?: string;
 }) => (await api.post<{ success: boolean; state: string; message: string }>(`/admin/shipments/${shipmentId}/adloggs/resolve-outcome`, body)).data;
 
+/** Re-queue a FAILED booking (Adloggs refused it, so no Adloggs order exists). Audited. */
+export const retryAdloggsBooking = async (shipmentId: string, reason?: string) =>
+  (await api.post<{ success: boolean; message: string }>(`/admin/shipments/${shipmentId}/adloggs/retry-booking`, reason ? { reason } : {})).data;
+
 export type ExternalCancellationAction =
   | "ACCEPT_PROVIDER_CANCELLATION" | "REBOOK_AFTER_PROVIDER_CANCELLATION" | "RETRY_PROVIDER_CANCELLATION" | "WITHDRAW_CANCELLATION_REQUEST"
   | "RESOLVE_RTO_REFUND_RESTOCK" | "RESOLVE_RTO_REFUND_NO_RESTOCK";

@@ -7,7 +7,7 @@ import {
   type AdminShipmentRow,
   type ShipmentFilter,
 } from "../../../../services/api/admin/adminShipmentService";
-import type { ExternalCancellationAction } from "../../../../services/api/admin/adminAdloggsService";
+import { retryAdloggsBooking, type ExternalCancellationAction } from "../../../../services/api/admin/adminAdloggsService";
 import ResolveBookingOutcomeDialog from "../../components/ResolveBookingOutcomeDialog";
 import ExternalCancellationDialog from "../../components/ExternalCancellationDialog";
 import { cancellationActions } from "../../components/shipmentDecisions";
@@ -29,16 +29,21 @@ function Badge({ row }: { row: AdminShipmentRow }) {
 }
 
 /** Side panel with the full story of one shipment and the decisions that apply. */
-function ShipmentPanel({ row, onClose, onDecide, onResolve, onResync, resyncing }: {
+function ShipmentPanel({ row, onClose, onDecide, onResolve, onResync, resyncing, onRetry, retrying }: {
   row: AdminShipmentRow;
   onClose: () => void;
   onDecide: (options: { actions: ExternalCancellationAction[]; context: string }) => void;
   onResolve: () => void;
   onResync: () => void;
   resyncing: boolean;
+  onRetry: () => void;
+  retrying: boolean;
 }) {
   const ext = row.external;
   const decisions = cancellationActions(row);
+  // A failed booking never reached Adloggs as an order, so it may be retried once the cause is fixed.
+  const failedBooking = row.bookingIntent?.state === "FAILED" && !!ext && !ext.orderUuid && row.status === "READY_FOR_PICKUP";
+  const [confirmRetry, setConfirmRetry] = useState(false);
   const steps = [
     ...(row.timeline ?? []).map(step => ({ at: step.at, label: step.label, source: "Hello Local" })),
     ...(ext?.providerEvents ?? []).map(step => ({ at: step.at, label: step.label, source: "Adloggs" })),
@@ -64,9 +69,32 @@ function ShipmentPanel({ row, onClose, onDecide, onResolve, onResync, resyncing 
             {row.deliveryProvider === "IN_HOUSE" && <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-600">In-house delivery</span>}
           </div>
 
-          {(ext?.outcomeUnknown || decisions || (row.order && (row.attention || row.syncPending))) && (
+          {(ext?.outcomeUnknown || decisions || failedBooking || (row.order && (row.attention || row.syncPending))) && (
             <section className="rounded-xl border border-red-200 bg-red-50 p-3 space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-red-800">Your decision is needed</h3>
+              {failedBooking && (
+                <div>
+                  <p className="text-xs text-red-900">The booking with Adloggs failed, so no rider is coming yet.</p>
+                  {row.bookingIntent?.lastError && (
+                    <p className="mt-1 rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-red-800 break-words"><span className="font-semibold">Reason: </span>{row.bookingIntent.lastError}</p>
+                  )}
+                  <p className="mt-1 text-[11px] text-red-900">Fix the cause first (for example the store's details), then retry. Adloggs has no order for it, so it cannot be booked twice.</p>
+                  {confirmRetry ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => { setConfirmRetry(false); onRetry(); }} disabled={retrying}
+                        className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
+                        {retrying ? "Retrying…" : "Yes, book with Adloggs again"}
+                      </button>
+                      <button type="button" onClick={() => setConfirmRetry(false)} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700">Cancel</button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmRetry(true)} disabled={retrying}
+                      className="mt-2 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                      Retry booking
+                    </button>
+                  )}
+                </div>
+              )}
               {ext?.outcomeUnknown && (
                 <div>
                   <p className="text-xs text-red-900">We asked Adloggs to book this delivery but never got a clear answer. Check the Adloggs dashboard before doing anything, so it is not booked twice.</p>
@@ -153,6 +181,7 @@ export default function DeliveryPartnerShipments() {
   const [resolving, setResolving] = useState<AdminShipmentRow | null>(null);
   const [deciding, setDeciding] = useState<{ row: AdminShipmentRow; actions: ExternalCancellationAction[]; context: string } | null>(null);
   const [resyncing, setResyncing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -187,6 +216,20 @@ export default function DeliveryPartnerShipments() {
       showToast(err?.response?.data?.message || err?.message || "Re-sync failed.", "error");
     } finally {
       setResyncing(false);
+    }
+  };
+
+  const retryBooking = async (row: AdminShipmentRow) => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      const response = await retryAdloggsBooking(row.id, "Retry from Delivery Partner → Shipments after fixing the cause.");
+      showToast(response.message, "success");
+      void load();
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || "Could not retry the booking.", "error");
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -268,6 +311,8 @@ export default function DeliveryPartnerShipments() {
           onDecide={options => setDeciding({ row: selected, ...options })}
           onResync={() => void resync(selected)}
           resyncing={resyncing}
+          onRetry={() => void retryBooking(selected)}
+          retrying={retrying}
         />
       )}
       {deciding && (

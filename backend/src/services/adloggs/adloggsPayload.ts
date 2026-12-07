@@ -10,14 +10,43 @@ import { ADLOGGS_COD_ALLOWED } from "./adloggsConfig";
  */
 
 /**
- * Goods category sent as order_category. Adloggs confirmed it accepts any text
- * (the API doc's enum only lists examples), so these are suggestions shown to
- * sellers/admins, not a whitelist.
+ * Goods category. Sellers may type anything (stored as typed); at booking time
+ * it is converted to what Adloggs' create-order API accepts (see
+ * toAdloggsOrderCategory). Suggestions list Adloggs' own values first.
  */
 export const ADLOGGS_CATEGORY_SUGGESTIONS = [
-  "Grocery", "Food and Beverage", "Fashion & Clothing", "Jewellery & Accessories", "Electronics",
-  "Home & Kitchen", "Beauty & Personal Care", "Health & Pharmacy", "Books & Stationery", "Gifts", "Others",
+  "Grocery", "Food and Beverage", "Electronics", "Electric", "Pharma",
+  "Fashion & Clothing", "Jewellery & Accessories", "Home & Kitchen", "Beauty & Personal Care", "Books & Stationery", "Gifts",
 ] as const;
+
+/**
+ * Values Adloggs' create-order API accepts for order_category, verbatim from its
+ * live rejection (7 Dec 2026): "Order category must be 'Food and Beverage',
+ * 'Grocery', 'Electric', 'Electronics','Pharma', or start with 'Others-'".
+ */
+export const ADLOGGS_ACCEPTED_CATEGORIES = ["Food and Beverage", "Grocery", "Electric", "Electronics", "Pharma"] as const;
+const ADLOGGS_CATEGORY_SYNONYMS: Record<string, (typeof ADLOGGS_ACCEPTED_CATEGORIES)[number]> = {
+  "food": "Food and Beverage", "foods": "Food and Beverage", "food & beverage": "Food and Beverage", "food & beverages": "Food and Beverage",
+  "food and beverages": "Food and Beverage", "beverages": "Food and Beverage", "food & drinks": "Food and Beverage",
+  "groceries": "Grocery", "kirana": "Grocery",
+  "electrical": "Electric", "electricals": "Electric",
+  "electronic": "Electronics",
+  "pharmacy": "Pharma", "medicine": "Pharma", "medicines": "Pharma", "medical": "Pharma", "chemist": "Pharma", "health & pharmacy": "Pharma",
+};
+
+/**
+ * The order_category to send: an accepted value when the store's category is
+ * one (or a common synonym, any letter case), otherwise "Others-<text>".
+ */
+export function toAdloggsOrderCategory(value: unknown): string {
+  const text = normalizeAdloggsCategory(value) ?? "";
+  const lower = text.toLowerCase();
+  const exact = ADLOGGS_ACCEPTED_CATEGORIES.find(category => category.toLowerCase() === lower);
+  if (exact) return exact;
+  if (ADLOGGS_CATEGORY_SYNONYMS[lower]) return ADLOGGS_CATEGORY_SYNONYMS[lower];
+  const rest = /^others?\s*-\s*/i.test(text) ? text.replace(/^others?\s*-\s*/i, "") : lower === "others" || lower === "other" ? "" : text;
+  return `Others-${rest.trim() || "General"}`;
+}
 export const ADLOGGS_CATEGORY_MIN_LENGTH = 2;
 export const ADLOGGS_CATEGORY_MAX_LENGTH = 60;
 
@@ -192,7 +221,8 @@ export function buildAdloggsCreatePayload(input: PayloadInput): PayloadResult {
     delivery_address_details: { city_name: address.city!.trim(), state_name: address.state!.trim(), country_name: COUNTRY, pincode: address.pincode! },
     delivery_lat: drop.lat,
     delivery_long: drop.lng,
-    order_category: pickup.category as AdloggsCreateOrderRequest["order_category"],
+    // Converted at send time, so stores keep their own wording and older frozen snapshots still book.
+    order_category: toAdloggsOrderCategory(pickup.category),
     order_total_price: money(totalValue),
     order_total_weight_in_kg: roundedWeight.toFixed(3),
     items: lines,

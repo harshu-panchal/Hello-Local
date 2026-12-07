@@ -401,3 +401,38 @@ export async function resolveUnknownBookingOutcome(shipmentId: string, request: 
     ? { resolved: true, state: "CANCELLED", message: "Recorded (dual control) that no Adloggs order exists; any pending cancellation is completed." }
     : { resolved: true, state: "PENDING", message: `Rebooking approved (dual control) with new partner_order_id ${nextPartnerId}.` };
 }
+
+export type RetryFailedBookingResult = { ok: true; message: string } | { ok: false; status: number; message: string };
+
+/**
+ * Admin retry of a booking that FAILED. A FAILED intent only comes from a
+ * definitive outcome (Adloggs refused it, or our own data check stopped it
+ * before sending), so no Adloggs order exists and a retry cannot double-book.
+ * Guarded atomically: still FAILED, still ready for pickup, never booked. The
+ * frozen pickup snapshot is cleared so corrected store data is used; the same
+ * partner_order_id is kept. Audited with the acting admin and the old error.
+ */
+export async function retryFailedBooking(shipmentId: string, request: { adminId: string; reason?: unknown }, now = new Date()): Promise<RetryFailedBookingResult> {
+  if (!mongoose.Types.ObjectId.isValid(shipmentId)) return { ok: false, status: 400, message: "Invalid shipment id." };
+  const reason = typeof request.reason === "string" && request.reason.trim()
+    ? request.reason.trim().slice(0, 300) : "Retry after fixing the cause of the failed booking.";
+  const current: any = await Shipment.findById(shipmentId).select("deliveryProvider status bookingIntent adloggs.orderUuid").lean();
+  if (!current) return { ok: false, status: 404, message: "Shipment not found." };
+  if (current.deliveryProvider !== "ADDLOGS") return { ok: false, status: 409, message: "Only Adloggs bookings can be retried." };
+  if (current.bookingIntent?.state !== "FAILED") return { ok: false, status: 409, message: "Only a failed booking can be retried." };
+  if (current.adloggs?.orderUuid) return { ok: false, status: 409, message: "This shipment already has an Adloggs order; it cannot be booked again." };
+  if (current.status !== "READY_FOR_PICKUP") return { ok: false, status: 409, message: "The shipment is no longer waiting for pickup (cancelled or moved on)." };
+
+  const result = await Shipment.updateOne(
+    { _id: shipmentId, deliveryProvider: "ADDLOGS", status: "READY_FOR_PICKUP", "bookingIntent.state": "FAILED", "adloggs.orderUuid": { $exists: false } },
+    {
+      $set: { "bookingIntent.state": "PENDING", "bookingIntent.attempts": 0, "bookingIntent.updatedAt": now },
+      $unset: { "bookingIntent.lastError": "", "bookingIntent.nextAttemptAt": "", "bookingIntent.leaseToken": "", "bookingIntent.leaseUntil": "",
+        "bookingIntent.submittedAt": "", "adloggs.pickupSnapshot": "" },
+      $push: { "adloggs.adminActions": { action: "RETRY_FAILED_BOOKING", at: now, adminId: mongoose.Types.ObjectId.isValid(request.adminId) ? new mongoose.Types.ObjectId(request.adminId) : undefined,
+        note: reason, evidence: String(current.bookingIntent?.lastError ?? "").slice(0, 500) || undefined, outcome: "REQUEUED" } },
+    },
+  );
+  if (!result.modifiedCount) return { ok: false, status: 409, message: "The shipment changed meanwhile. Refresh and try again." };
+  return { ok: true, message: "Booking queued again. Adloggs is usually booked within a minute; refresh to see the result." };
+}

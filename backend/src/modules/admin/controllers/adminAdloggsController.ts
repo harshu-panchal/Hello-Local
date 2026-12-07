@@ -3,7 +3,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import { getAdloggsAdminStatus, checkAdloggsWallet, updateSellerAdloggsProfile, getAdloggsDataReadiness, listRecentAdloggsWebhookEvents,
   listProductsMissingWeight, setProductShippingWeight } from "../../../services/adloggs/adloggsAdminService";
 import { getAdloggsOverview } from "../../../services/adloggs/adloggsOverviewService";
-import { resolveUnknownBookingOutcome, UNKNOWN_OUTCOME_ACTIONS } from "../../../services/adloggs/adloggsBookingService";
+import { resolveUnknownBookingOutcome, UNKNOWN_OUTCOME_ACTIONS, retryFailedBooking } from "../../../services/adloggs/adloggsBookingService";
 import { handleExternalCancellation, PROVIDER_CANCELLATION_ACTIONS, getRtoResolutionPreview } from "../../../services/adloggs/adloggsCancellationWorkflow";
 import { processOrderEffects, runOrderEffects } from "../../../services/orderEffectService";
 import { listPendingCodRemittances, confirmCodRemittance } from "../../../services/adloggs/adloggsCodSettlementService";
@@ -24,6 +24,15 @@ export const getProductsMissingWeight = asyncHandler(async (_req: Request, res: 
 export const updateProductWeight = asyncHandler(async (req: Request, res: Response) => {
   const result = await setProductShippingWeight(req.params.productId, req.body?.shippingWeightKg);
   return res.status(result.ok ? 200 : result.status ?? 400).json({ success: result.ok, message: result.message });
+});
+
+/**
+ * POST /admin/shipments/:id/adloggs/retry-booking  body: { reason? }
+ * Re-queues a FAILED booking (no Adloggs order exists). The acting admin comes from the session.
+ */
+export const retryBooking = asyncHandler(async (req: Request, res: Response) => {
+  const result = await retryFailedBooking(req.params.id, { adminId: String(req.user?.userId ?? ""), reason: req.body?.reason });
+  return res.status(result.ok ? 200 : result.status).json({ success: result.ok, message: result.message });
 });
 
 /** GET /admin/delivery-providers/adloggs */
