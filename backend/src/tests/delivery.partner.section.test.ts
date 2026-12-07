@@ -165,7 +165,8 @@ test("screens: new section, routes, old links redirect, Delivery Boy page slimme
   assert.match(shipments, /rel="noopener noreferrer"/);
   for (const file of ["DeliveryPartnerOverview.tsx", "DeliveryPartnerShipments.tsx", "DeliveryPartnerCod.tsx", "DeliveryPartnerSetup.tsx", "FixDataDialogs.tsx"]) {
     const page = code(fe(`modules/admin/pages/deliveryPartner/${file}`));
-    assert.doesNotMatch(page, /Book (now|shipment)|Retry booking|Mark (as )?(delivered|picked)|set(Shipment|Order)Status|update(Shipment|Order)Status|apiKey|x-api-key|leaseToken/i, file);
+    // "Retry booking" exists only for FAILED bookings with no Adloggs order (guarded + audited, see adloggs.category.retry.test).
+    assert.doesNotMatch(page, /Book (now|shipment)|Mark (as )?(delivered|picked)|set(Shipment|Order)Status|update(Shipment|Order)Status|apiKey|x-api-key|leaseToken/i, file);
   }
   assert.match(code(fe("modules/admin/pages/AdminShipments.tsx")), /import \{ cancellationActions \} from "\.\.\/components\/shipmentDecisions";/);
 });

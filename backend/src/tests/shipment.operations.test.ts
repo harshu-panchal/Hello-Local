@@ -92,12 +92,16 @@ test("timeline: cancellation and return events", () => {
 // ==========================================================================
 // D — booking-intent state machine and concurrency
 // ==========================================================================
-test("intent states: BOOKED only via a verified answer; terminal states are final", () => {
+test("intent states: BOOKED only via a verified answer; terminal states are final (except the audited admin retry of FAILED)", () => {
   assert.deepEqual([...BOOKING_INTENT_STATES], ["PENDING", "CLAIMED", "SUBMITTING", "OUTCOME_UNKNOWN", "BOOKED", "RETRYABLE_FAILURE", "FAILED", "CANCELLED"]);
   assert.equal(canTransitionBookingIntent("CLAIMED", "BOOKED"), false, "a claim alone can never become a booking");
   assert.equal(canTransitionBookingIntent("OUTCOME_UNKNOWN", "CLAIMED"), false, "an unknown outcome is never re-claimed");
   for (const terminal of TERMINAL_BOOKING_INTENT_STATES) {
-    for (const to of BOOKING_INTENT_STATES) assert.equal(canTransitionBookingIntent(terminal, to), false);
+    for (const to of BOOKING_INTENT_STATES) {
+      // The only exit: an admin re-queues a FAILED booking (no provider order exists). See retryFailedBooking.
+      const allowed = terminal === "FAILED" && to === "PENDING";
+      assert.equal(canTransitionBookingIntent(terminal, to), allowed, `${terminal} -> ${to}`);
+    }
   }
   assert.equal(canTransitionBookingIntent("PENDING", "CLAIMED"), true);
   assert.equal(canTransitionBookingIntent("PENDING", "FAILED"), false, "cannot fail without an attempt");
