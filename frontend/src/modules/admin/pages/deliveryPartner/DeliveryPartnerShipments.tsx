@@ -305,6 +305,7 @@ export default function DeliveryPartnerShipments() {
 
       {selected && (
         <ShipmentPanel
+          key={selected.id}
           row={selected}
           onClose={() => setSelected(null)}
           onResolve={() => setResolving(selected)}
