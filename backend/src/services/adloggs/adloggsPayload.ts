@@ -47,6 +47,25 @@ export function toAdloggsOrderCategory(value: unknown): string {
   const rest = /^others?\s*-\s*/i.test(text) ? text.replace(/^others?\s*-\s*/i, "") : lower === "others" || lower === "other" ? "" : text;
   return `Others-${rest.trim() || "General"}`;
 }
+/**
+ * Adloggs' limit for one order (= one store's shipment), from its live
+ * rejection (7 Dec 2026): "Order total weight cannot exceed 15 kg."
+ */
+export const ADLOGGS_MAX_ORDER_WEIGHT_KG = 15;
+
+/** Total shipping weight (kg) of one store's items; null when any weight is unknown. */
+export function shipmentWeightKg(lines: Array<{ unitWeightKg?: number | null; quantity: number }>): number | null {
+  let total = 0;
+  for (const line of lines) {
+    if (typeof line.unitWeightKg !== "number" || !(line.unitWeightKg > 0)) return null;
+    total += line.unitWeightKg * line.quantity;
+  }
+  return Math.round(total * 1000) / 1000;
+}
+
+/** "2.5 kg" / "250 g", for messages. */
+export const formatWeight = (kg: number) => (kg < 1 ? `${Math.round(kg * 1000)} g` : `${Math.round(kg * 10) / 10} kg`);
+
 export const ADLOGGS_CATEGORY_MIN_LENGTH = 2;
 export const ADLOGGS_CATEGORY_MAX_LENGTH = 60;
 
@@ -197,6 +216,10 @@ export function buildAdloggsCreatePayload(input: PayloadInput): PayloadResult {
   const pickupPhone = indianMobile(seller.mobile);
   if (pickupPhone === null) problems.push("Seller mobile number is missing or invalid.");
 
+  // Checked here so the reason is clear and nothing is sent that Adloggs would refuse.
+  if (weightKg > ADLOGGS_MAX_ORDER_WEIGHT_KG) {
+    problems.push(`Total shipping weight is ${formatWeight(weightKg)}, over Adloggs' ${ADLOGGS_MAX_ORDER_WEIGHT_KG} kg limit per order. Check the product weights are in kg (0.1 = 100 g), not grams.`);
+  }
   if (input.pickupWindowMinutes === null) problems.push("No pickup deadline policy is configured (ADLOGGS_PICKUP_WINDOW_MINUTES).");
 
   const partnerOrderId = input.shipment.adloggs?.partnerOrderId || input.shipment.shipmentNumber;

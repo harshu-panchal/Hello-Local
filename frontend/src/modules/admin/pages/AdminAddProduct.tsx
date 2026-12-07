@@ -1,4 +1,5 @@
 import { getAllSellers } from "../../../services/api/sellerService";
+import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../utils/shippingWeight";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import SearchableSelect from "../../../components/ui/SearchableSelect";
@@ -1547,8 +1548,13 @@ export default function AdminAddProduct() {
                   className="w-full px-3.5 py-2.5 border border-neutral-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-600/20 focus:border-rose-600 transition-colors bg-white min-h-[44px]"
                 />
                 <span className="text-[11px] text-neutral-400 mt-1 block">
-                  Packed weight of one unit (e.g. 0.5 for 500 g); required for delivery
+                  {SHIPPING_WEIGHT_HINT}
                 </span>
+                {shippingWeightWarning(formData.shippingWeightKg) && (
+                  <span role="alert" className="mt-1 block rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                    {shippingWeightWarning(formData.shippingWeightKg)}
+                  </span>
+                )}
               </div>
             </div>
           </div>

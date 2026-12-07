@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../../utils/shippingWeight";
 import { useToast } from "../../../../context/ToastContext";
 import {
   getAdloggsReadiness,
@@ -170,6 +171,7 @@ function WeightEditor({ product, onSaved }: { product: ProductMissingWeight; onS
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
+      {shippingWeightWarning(kg) && <p role="alert" className="w-full rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">{shippingWeightWarning(kg)}</p>}
       {error && <p role="alert" className="w-full text-xs text-red-700">{error}</p>}
     </li>
   );
@@ -192,7 +194,7 @@ export function ShippingWeightDialog({ onClose, onChanged }: { onClose: () => vo
   useEffect(() => { void load(); }, []);
 
   return (
-    <Dialog title="Product shipping weights" subtitle="Weight of one packed unit, in kg (e.g. 0.5 for 500 g). Adloggs uses it to book the right vehicle." onClose={onClose}>
+    <Dialog title="Product shipping weights" subtitle="Weight of one packed unit, in kg (e.g. 0.5 for 500 g). Adloggs uses it to book the right vehicle, and takes at most 15 kg per order." onClose={onClose}>
       {error ? (
         <p className="text-sm text-red-700">{error} <button type="button" className="underline font-semibold" onClick={() => void load()}>Retry</button></p>
       ) : products === null ? (

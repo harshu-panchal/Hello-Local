@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../utils/shippingWeight";
 import { useNavigate, useParams } from "react-router-dom";
 import { uploadImage, uploadImages } from "../../../services/api/uploadService";
 import {
@@ -1299,8 +1300,13 @@ export default function SellerAddProduct() {
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[42px]"
                 />
                 <p id="shipping-weight-help" className="mt-1 text-[11px] text-slate-500">
-                  Packed weight of one unit. Needed when orders are delivered by our delivery partner.
+                  {SHIPPING_WEIGHT_HINT}
                 </p>
+                {shippingWeightWarning(formData.shippingWeightKg) && (
+                  <p role="alert" className="mt-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                    {shippingWeightWarning(formData.shippingWeightKg)}
+                  </p>
+                )}
               </SellerFormField>
             </div>
 

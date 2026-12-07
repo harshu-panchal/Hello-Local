@@ -11,7 +11,7 @@ import { outOfStockMessage } from "./stockService";
 import { priceOrder } from "./orderPricingService";
 import { resolveProviderForNewOrder, getDeliveryProviderState } from "./deliveryProviderService";
 import { CheckoutServiceability, checkCheckoutServiceability, routesForCheckout, verificationCovers } from "./adloggs/adloggsServiceability";
-import { adloggsIneligibleStores, missingPickupDetails } from "./adloggs/adloggsPayload";
+import { adloggsIneligibleStores, missingPickupDetails, ADLOGGS_MAX_ORDER_WEIGHT_KG, formatWeight } from "./adloggs/adloggsPayload";
 import { adloggsCapabilities } from "./adloggs/adloggsConfig";
 
 /**
@@ -39,6 +39,9 @@ export async function precheckAdloggsCheckout(body: any): Promise<CheckoutServic
       || !(typeof product.shippingWeightKg === "number" && product.shippingWeightKg > 0)).map((product: any) => product.productName);
     orderError(cannotDeliverItemsMessage(blockedItems), 409);
   }
+  // Adloggs takes at most 15 kg per order (one store's shipment): refuse here, before any payment.
+  const tooHeavy = tooHeavyMessage(Array.isArray(body?.items) ? body.items : [], products as any[], sellers as any[]);
+  if (tooHeavy) orderError(tooHeavy, 409);
   const latitude = Number(body?.address?.latitude);
   const longitude = Number(body?.address?.longitude);
   const verification = await checkCheckoutServiceability(
@@ -51,6 +54,34 @@ export async function precheckAdloggsCheckout(body: any): Promise<CheckoutServic
     orderError(serviceabilityMessage(verification, sellers as any[], products as any[]), 409);
   }
   return verification;
+}
+
+/**
+ * Message when one store's items weigh more than Adloggs accepts per order,
+ * or null when every store is within the limit (unknown weights are handled
+ * by the eligibility check before this).
+ */
+export function tooHeavyMessage(
+  items: any[],
+  products: Array<{ _id: unknown; seller: unknown; shippingWeightKg?: number | null }>,
+  sellers: Array<{ _id: unknown; storeName?: string }>,
+): string | null {
+  const productById = new Map(products.map(product => [String(product._id), product]));
+  const weightBySeller = new Map<string, number>();
+  for (const item of items) {
+    const product = productById.get(String(item?.product?.id || item?.product?._id || item?.productId || ""));
+    const quantity = Number(item?.quantity);
+    if (!product || !Number.isFinite(quantity) || quantity <= 0 || typeof product.shippingWeightKg !== "number") continue;
+    const seller = String(product.seller);
+    weightBySeller.set(seller, (weightBySeller.get(seller) || 0) + product.shippingWeightKg * quantity);
+  }
+  for (const [sellerId, weight] of weightBySeller) {
+    if (weight > ADLOGGS_MAX_ORDER_WEIGHT_KG) {
+      const store = sellers.find(seller => String(seller._id) === sellerId)?.storeName || "one store";
+      return `Your order is too heavy for delivery: about ${formatWeight(weight)} from ${store}, and the limit is ${ADLOGGS_MAX_ORDER_WEIGHT_KG} kg per store. Please reduce the quantity to continue.`;
+    }
+  }
+  return null;
 }
 
 /** "Bracelet", "Bracelet and Ring", "Bracelet, Ring, Chain and 2 more". */

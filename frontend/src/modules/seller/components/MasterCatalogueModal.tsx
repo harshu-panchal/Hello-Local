@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { SHIPPING_WEIGHT_HINT, shippingWeightWarning } from "../../../utils/shippingWeight";
 import {
   getMasterCatalogue,
   exportMasterCatalogueCsv,
@@ -343,13 +344,18 @@ export default function MasterCatalogueModal({
                             max="1000"
                             step="0.001"
                             inputMode="decimal"
-                            placeholder="e.g. 0.5 (required for delivery)"
+                            placeholder="kg, e.g. 0.5 for 500 g"
                             value={customWeights[item.id] ?? ""}
                             onChange={(e) =>
                               setCustomWeights((prev) => ({ ...prev, [item.id]: e.target.value }))
                             }
                             className="w-full text-xs font-bold rounded-lg border border-slate-300 bg-white py-1.5 px-2.5 text-slate-900 outline-none focus:border-purple-600"
                           />
+                          {shippingWeightWarning(customWeights[item.id]) && (
+                            <p role="alert" className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-800">
+                              {shippingWeightWarning(customWeights[item.id])}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </div>
