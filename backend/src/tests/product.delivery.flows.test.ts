@@ -353,7 +353,7 @@ test("checkout rejects unavailable variants and unapproved sellers before any wr
   t.mock.method(Customer, "findById", () => h.query(() => ({ status: "Active" })) as any);
   t.mock.method(Product, "findById", () => h.query(() => product) as any);
   const body = { items: [{ product: { id: String(product._id) }, quantity: 1, variant: "large" }], address: { latitude: 22.72, longitude: 75.85 }, paymentMethod: "COD" };
-  await assert.rejects(prepareCheckout(h.customer, body), /sold out/);
+  await assert.rejects(prepareCheckout(h.customer, body), /is out of stock\. Please remove it to continue\./);
   product.variations[0].status = "Available";
   t.mock.method(Seller, "findById", () => h.query(() => ({ status: "Pending" })) as any);
   await assert.rejects(prepareCheckout(h.customer, body), /not currently accepting/);
@@ -363,7 +363,7 @@ test("checkout rejects unavailable variants and unapproved sellers before any wr
 test("sold-out flag is enforced by stock reservation even with positive stock", async t => {
   const h = harness(t);
   t.mock.method(Product, "findById", () => h.query(() => ({ status: "Active", publish: true, productName: "Item", variations: [{ value: "large", stock: 10, status: "Sold out" }] })) as any);
-  await assert.rejects(reserveMany([{ productId: String(oid()), quantity: 1, variation: "large" }]), /sold out/);
+  await assert.rejects(reserveMany([{ productId: String(oid()), quantity: 1, variation: "large" }]), /is out of stock\. Please remove it to continue\./);
 });
 
 test("failed settlement remains durable and schedules a retry instead of reporting complete", async t => {

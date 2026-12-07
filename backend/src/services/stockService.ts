@@ -29,6 +29,27 @@ export class StockError extends Error {
   }
 }
 
+/**
+ * Customer-facing stock messages. They name the product (and the option's own
+ * label, never an internal id, and only when the product has several options)
+ * and say what to do.
+ */
+export function outOfStockMessage(productName: string, optionLabel?: string): string {
+  return `Sorry, "${productName}"${optionLabel ? ` (${optionLabel})` : ""} is out of stock. Please remove it to continue.`;
+}
+
+export function notEnoughStockMessage(productName: string, available: number, optionLabel?: string): string {
+  if (available <= 0) return outOfStockMessage(productName, optionLabel);
+  return `Only ${available} left of "${productName}"${optionLabel ? ` (${optionLabel})` : ""}. Please reduce the quantity to ${available} to continue.`;
+}
+
+/** The option's own name ("500 g"), shown only when there is more than one option to tell apart. */
+function optionLabelFor(variations: any[], chosen: any): string | undefined {
+  if (!Array.isArray(variations) || variations.length < 2) return undefined;
+  const label = String(chosen?.value || chosen?.title || chosen?.pack || chosen?.name || "").trim();
+  return label || undefined;
+}
+
 export interface StockRequest {
   productId: string;
   quantity: number;
@@ -81,17 +102,16 @@ export async function reserveOne(
     const index = findVariationIndex(product.variations as any, selector);
     if (index === -1) {
       throw new StockError(
-        `"${selector}" is not a valid option for "${product.productName}"`,
+        `The option you chose for "${product.productName}" is no longer available. Please remove it and add it again.`,
       );
     }
 
     const chosen: any = (product.variations as any)[index];
-    if (chosen.status === "Sold out") throw new StockError(`"${product.productName}" is sold out`);
+    const optionLabel = optionLabelFor(product.variations as any, chosen);
+    if (chosen.status === "Sold out") throw new StockError(outOfStockMessage(product.productName, optionLabel));
     const available = Number(chosen.stock) || 0;
     if (available < qty) {
-      throw new StockError(
-        `Only ${available} left of "${product.productName}" (${selector})`,
-      );
+      throw new StockError(notEnoughStockMessage(product.productName, available, optionLabel));
     }
 
     // Target that exact element by its _id, with the availability guard on the
@@ -108,9 +128,8 @@ export async function reserveOne(
     );
 
     if (!updated) {
-      throw new StockError(
-        `"${product.productName}" (${selector}) just went out of stock`,
-      );
+      // Someone else bought the last units between our read and the update.
+      throw new StockError(outOfStockMessage(product.productName, optionLabel));
     }
 
     return {
@@ -134,9 +153,7 @@ export async function reserveOne(
   );
 
   if (!updated) {
-    throw new StockError(
-      `Only ${product.stock} left of "${product.productName}"`,
-    );
+    throw new StockError(notEnoughStockMessage(product.productName, Number(product.stock) || 0));
   }
 
   return {

@@ -7,6 +7,7 @@ import Seller from "../models/Seller";
 import { effectiveUnitPrice, findVariation, normalizeSelector } from "../utils/productVariation";
 import { calculateDistance } from "../utils/locationHelper";
 import { orderError } from "./orderTransactionService";
+import { outOfStockMessage } from "./stockService";
 import { priceOrder } from "./orderPricingService";
 import { resolveProviderForNewOrder, getDeliveryProviderState } from "./deliveryProviderService";
 import { CheckoutServiceability, checkCheckoutServiceability, routesForCheckout, verificationCovers } from "./adloggs/adloggsServiceability";
@@ -140,7 +141,8 @@ export async function prepareCheckout(userId: string, body: any, session?: Clien
     const quantity = Number(item.quantity);
     if (!Number.isInteger(quantity) || quantity <= 0) orderError("Invalid item quantity.");
     const product = await read(Product.findById(productId), session);
-    if (!product || product.status !== "Active" || !product.publish) orderError("A product in your cart is no longer available.");
+    if (!product) orderError("A product in your cart is no longer available. Please remove it to continue.");
+    if (product.status !== "Active" || !product.publish) orderError(`Sorry, "${product.productName}" is no longer available. Please remove it to continue.`);
     const totalQuantity = (quantities.get(productId) || 0) + quantity;
     quantities.set(productId, totalQuantity);
     if (product.totalAllowedQuantity && totalQuantity > product.totalAllowedQuantity) orderError(`You can order at most ${product.totalAllowedQuantity} of "${product.productName}".`);
@@ -149,7 +151,7 @@ export async function prepareCheckout(userId: string, body: any, session?: Clien
     const variation = hasVariations ? findVariation(product.variations, selector) : null;
     if (hasVariations && !variation) orderError(`Please choose a valid option for "${product.productName}".`);
     if (!hasVariations && selector) orderError("This product has no selectable variants.");
-    if (variation?.status === "Sold out") orderError(`"${product.productName}" is sold out.`);
+    if (variation?.status === "Sold out") orderError(outOfStockMessage(product.productName, product.variations.length > 1 ? String(variation.value || variation.title || "").trim() || undefined : undefined));
     if (variation && Number(variation.price) < 0) orderError("This product is not priced correctly.");
     const unitPrice = effectiveUnitPrice(product, variation);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) orderError("This product is not priced correctly.");
