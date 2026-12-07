@@ -709,9 +709,13 @@ export default function SellerAddProduct() {
       }
 
       if (response.success) {
-        const successMsg = id ? "Product updated successfully!" : "Product created successfully!";
+        // The server keeps a product hidden while the store has no pickup details, and says so.
+        const savedHidden = Boolean((response as any).savedHidden);
+        const successMsg = savedHidden
+          ? response.message || "Saved as hidden: add your store's pickup details to publish it."
+          : id ? "Product updated successfully!" : "Product created successfully!";
         setSuccessMessage(successMsg);
-        showToast(successMsg, "success");
+        showToast(successMsg, savedHidden ? "info" : "success");
         setTimeout(() => {
           navigate("/seller/product/list");
         }, 1200);

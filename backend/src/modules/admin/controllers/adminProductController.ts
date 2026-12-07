@@ -10,6 +10,9 @@ import Seller from "../../../models/Seller";
 import HeaderCategory from "../../../models/HeaderCategory";
 import { cache } from "../../../utils/cache";
 import { normalizeShippingWeight, SHIPPING_WEIGHT_MESSAGE } from "../../../utils/shippingWeight";
+import { SHIPPING_WEIGHT_REQUIRED_MESSAGE, wantsPublish, sellerHasPickupDetails } from "../../../services/sellerReadinessService";
+
+const ADMIN_SAVED_HIDDEN_NOTE = "The product is saved as hidden because the store has no pickup details yet (add them in Delivery Partner → Overview → Fix, or Admin Store Settings for the admin store).";
 
 // ==================== Category Controllers ====================
 
@@ -1219,6 +1222,10 @@ export const createProduct = asyncHandler(
         if (weight === "INVALID") return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_MESSAGE });
         if (weight === null) delete productData.shippingWeightKg; else productData.shippingWeightKg = weight;
       }
+      // Every new product needs a shipping weight (delivery partners book by weight).
+      if (productData.shippingWeightKg === undefined) {
+        return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_REQUIRED_MESSAGE });
+      }
 
       // Map variations: Ensure 'title' from frontend is mapped to 'value' expected by Schema
       if (productData.variations && Array.isArray(productData.variations)) {
@@ -1305,6 +1312,9 @@ export const createProduct = asyncHandler(
       productData.status = "Active";
       productData.publish = productData.publish === undefined ? true : productData.publish === true || productData.publish === "true";
       productData.requiresApproval = false;
+      // A store without pickup details cannot publish: the product is kept, but hidden.
+      const savedHidden = productData.publish && !(await sellerHasPickupDetails(productData.seller));
+      if (savedHidden) productData.publish = false;
 
       const product = await Product.create(productData);
 
@@ -1326,7 +1336,8 @@ export const createProduct = asyncHandler(
 
       return res.status(201).json({
         success: true,
-        message: "Product created successfully",
+        message: savedHidden ? `Product created. ${ADMIN_SAVED_HIDDEN_NOTE}` : "Product created successfully",
+        ...(savedHidden ? { savedHidden: true } : {}),
         data: product,
       });
     } catch (error: any) {
@@ -1481,7 +1492,8 @@ export const updateProduct = asyncHandler(
     if (updateData.shippingWeightKg !== undefined) {
       const weight = normalizeShippingWeight(updateData.shippingWeightKg);
       if (weight === "INVALID") return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_MESSAGE });
-      updateData.shippingWeightKg = weight; // null clears it
+      // A blank weight leaves the saved one unchanged (it can no longer be removed).
+      if (weight === null) delete updateData.shippingWeightKg; else updateData.shippingWeightKg = weight;
     }
 
     // Handle variations & pricing if provided
@@ -1529,6 +1541,16 @@ export const updateProduct = asyncHandler(
     delete updateData._id;
     delete updateData.__v;
     delete updateData.createdAt;
+    // Publishing (or moving a live product to another store) needs that store's pickup details.
+    const targetSeller = updateData.seller ?? product.seller;
+    const becomesLive = "publish" in updateData ? wantsPublish(updateData.publish) && !product.publish : false;
+    const movesLive = updateData.seller !== undefined && String(updateData.seller) !== String(product.seller)
+      && ("publish" in updateData ? wantsPublish(updateData.publish) : product.publish);
+    let keptHidden = false;
+    if ((becomesLive || movesLive) && !(await sellerHasPickupDetails(targetSeller))) {
+      updateData.publish = false;
+      keptHidden = true;
+    }
     Object.assign(product, updateData);
     await product.save();
     await product.populate("category subcategory brand seller");
@@ -1546,8 +1568,9 @@ export const updateProduct = asyncHandler(
 
     return res.status(200).json({
       success: true,
-      message: "Product updated successfully",
+      message: keptHidden ? `Product updated. ${ADMIN_SAVED_HIDDEN_NOTE}` : "Product updated successfully",
       data: product,
+      ...(keptHidden ? { savedHidden: true } : {}),
     });
   }
 );
@@ -1687,10 +1710,17 @@ export const bulkImportProducts = asyncHandler(
           }
           if (weight === null) delete productData.shippingWeightKg; else productData.shippingWeightKg = weight;
         }
+        if (productData.shippingWeightKg === undefined) {
+          results.failed++;
+          results.errors.push({ index: i, error: SHIPPING_WEIGHT_REQUIRED_MESSAGE });
+          continue;
+        }
 
         // All products are published automatically without approval
         productData.status = "Active";
         productData.publish = productData.publish === undefined ? true : productData.publish === true || productData.publish === "true";
+        // Hidden while the store has no pickup details.
+        if (productData.publish && !(await sellerHasPickupDetails(productData.seller))) productData.publish = false;
         productData.requiresApproval = false;
 
         const product = await Product.create(productData);

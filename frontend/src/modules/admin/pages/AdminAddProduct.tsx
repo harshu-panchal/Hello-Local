@@ -420,6 +420,12 @@ export default function AdminAddProduct() {
 
     const weightText = formData.shippingWeightKg.trim();
     const weight = Number(weightText);
+    // Required for NEW products (same rule as the server); on edit an empty box keeps the saved weight.
+    if (!id && !weightText) {
+      setUploadError("Please enter the shipping weight per unit (kg).");
+      showToast("Please enter the shipping weight per unit (kg).", "error");
+      return;
+    }
     if (weightText && (!Number.isFinite(weight) || weight < 0.001 || weight > 1000)) {
       setUploadError("Shipping weight must be between 0.001 and 1000 kg.");
       showToast("Shipping weight must be between 0.001 and 1000 kg.", "error");
@@ -549,11 +555,15 @@ export default function AdminAddProduct() {
       }
 
       if (response.success) {
-        const msg = id
+        // The server keeps a product hidden while its store has no pickup details, and says so.
+        const savedHidden = Boolean((response as any).savedHidden);
+        const msg = savedHidden
+          ? response.message || "Saved as hidden: the store has no pickup details yet."
+          : id
           ? "Product updated successfully!"
           : "Product added successfully!";
         setSuccessMessage(msg);
-        showToast(msg, "success");
+        showToast(msg, savedHidden ? "info" : "success");
         setTimeout(() => {
           navigate("/admin/product/list");
         }, 1000);
@@ -1522,7 +1532,7 @@ export default function AdminAddProduct() {
               {/* Shipping weight (partner delivery) */}
               <div>
                 <label className="block text-xs font-bold text-neutral-700 mb-1.5 uppercase tracking-wider">
-                  Shipping Weight Per Unit (kg)
+                  Shipping Weight Per Unit (kg){!id && <span className="text-red-500"> *</span>}
                 </label>
                 <input
                   type="number"
@@ -1537,7 +1547,7 @@ export default function AdminAddProduct() {
                   className="w-full px-3.5 py-2.5 border border-neutral-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-600/20 focus:border-rose-600 transition-colors bg-white min-h-[44px]"
                 />
                 <span className="text-[11px] text-neutral-400 mt-1 block">
-                  Packed weight of one unit; needed for partner delivery
+                  Packed weight of one unit (e.g. 0.5 for 500 g); required for delivery
                 </span>
               </div>
             </div>

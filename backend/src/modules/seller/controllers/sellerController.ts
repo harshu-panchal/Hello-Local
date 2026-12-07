@@ -4,6 +4,8 @@ import Product from "../../../models/Product";
 import Order from "../../../models/Order";
 import SubscriptionPayment from "../../../models/SubscriptionPayment";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { missingPickupDetails } from "../../../services/adloggs/adloggsPayload";
+import { approvalBlockedMessage } from "../../../services/sellerReadinessService";
 import { sendNotification } from "../../../services/notificationService";
 import { sendNotificationToUser } from "../../../services/firebaseAdmin";
 
@@ -110,7 +112,7 @@ export const updateSellerStatus = asyncHandler(
     // Read the previous status first so we can decide whether to notify, then use
     // an atomic update (validates ONLY the status field) — using .save() would
     // re-validate the whole document and could reject sellers with legacy data.
-    const existing = await Seller.findById(id).select("status subscription firstApprovedAt");
+    const existing = await Seller.findById(id).select("status subscription firstApprovedAt pickupPincode pickupState adloggsOrderCategory");
     if (!existing) {
       return res.status(404).json({
         success: false,
@@ -118,6 +120,12 @@ export const updateSellerStatus = asyncHandler(
       });
     }
     const previousStatus = existing.status;
+
+    // A store goes live only with pickup details, so its orders can be delivered.
+    if (status === "Approved" && previousStatus !== "Approved") {
+      const missing = missingPickupDetails(existing as any);
+      if (missing.length) return res.status(409).json({ success: false, message: approvalBlockedMessage(missing) });
+    }
 
     const seller = await Seller.findByIdAndUpdate(
       id,
@@ -265,6 +273,19 @@ export const updateSeller = asyncHandler(
     delete updateData.password;
     // Server-managed: marks Hello Local's own store (see utils/platformStore)
     delete updateData.isPlatformStore;
+
+    // Approving through this route needs pickup details too (same rule as the status route).
+    if (updateData.status === "Approved") {
+      const current: any = await Seller.findById(id).select("status pickupPincode pickupState adloggsOrderCategory").lean();
+      if (current && current.status !== "Approved") {
+        const missing = missingPickupDetails({
+          pickupPincode: updateData.pickupPincode ?? current.pickupPincode,
+          pickupState: updateData.pickupState ?? current.pickupState,
+          adloggsOrderCategory: updateData.adloggsOrderCategory ?? current.adloggsOrderCategory,
+        });
+        if (missing.length) return res.status(409).json({ success: false, message: approvalBlockedMessage(missing) });
+      }
+    }
 
     // Handle location update (convert lat/lng to GeoJSON)
     if (updateData.latitude && updateData.longitude) {

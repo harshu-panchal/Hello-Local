@@ -7,6 +7,9 @@ import Notification from '../models/Notification';
 import * as firebaseAdmin from '../services/firebaseAdmin';
 import { updateSellerStatus } from '../modules/seller/controllers/sellerController';
 
+/** Approval needs pickup details (pincode, state, goods category); these sellers have them. */
+const PICKUP_READY = { pickupPincode: '452001', pickupState: 'Madhya Pradesh', adloggsOrderCategory: 'Grocery' };
+
 function result(value: any): any {
   const promise: any = Promise.resolve(
     Array.isArray(value) ? [...value] : value ? { ...value } : value
@@ -57,6 +60,7 @@ test('Seller Approval: 7-Day Free Trial starts at approval time and sets firstAp
   const oldEndDate = new Date(fourDaysAgo.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Pending Store Owner',
     mobile: '9876543210',
@@ -123,6 +127,7 @@ test('Seller Approval: re-approving an expired trial seller does NOT grant a new
   const pastEnd = new Date(Date.now() - 23 * 24 * 60 * 60 * 1000);
 
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Expired Trial Merchant',
     mobile: '9876543299',
@@ -161,6 +166,7 @@ test('Seller Approval: re-approving an expired paid seller does NOT grant a free
   const pastEnd = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Expired Paid Merchant',
     mobile: '9876543288',
@@ -200,6 +206,7 @@ test('Seller Approval: re-approving an active paid merchant preserves stacked da
   const stackedEndDate = new Date(Date.now() + 75 * 24 * 60 * 60 * 1000);
 
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Active Stacked Merchant',
     mobile: '9876543277',
@@ -234,6 +241,7 @@ test('Seller Approval: re-approving an active paid merchant preserves stacked da
 test('Seller Approval: legacy seller with no subscription gets 30-day trial pass upon first approval', async () => {
   const sellerId = '607f1f77bcf86cd799439022';
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Legacy Merchant',
     mobile: '9876543222',
@@ -268,6 +276,7 @@ test('Seller Approval: paid upfront registration gets duration counted from firs
   const sellerId = '607f1f77bcf86cd799439033';
   const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
   let currentSeller: any = {
+    ...PICKUP_READY,
     _id: sellerId,
     sellerName: 'Paid Merchant',
     mobile: '9876543233',
@@ -337,4 +346,20 @@ test('ensureSubscriptionHealth: backfills firstApprovedAt for existing approved 
 
   assert.equal(updatedId, 'seller_approved_1');
   assert.equal(updatePayload.$set.firstApprovedAt.getTime(), legacyCreatedAt.getTime());
+});
+
+test('Seller Approval: a store without pickup details cannot be approved (nothing is changed)', async () => {
+  const sellerId = '607f1f77bcf86cd7994390aa';
+  const pending: any = { _id: sellerId, storeName: 'No Pickup Yet', status: 'Pending', subscription: { status: 'active', endDate: new Date(Date.now() + 86400000) } };
+  let updated = false;
+  patch(Seller, 'findById', () => result(pending));
+  patch(Seller, 'findByIdAndUpdate', () => { updated = true; return result(pending); });
+  const response = await invoke(updateSellerStatus, { id: sellerId }, { status: 'Approved' });
+  assert.equal(response.status, 409);
+  assert.match(response.message, /pickup pincode, pickup state, what the store sells/);
+  assert.equal(updated, false);
+
+  // Rejecting or keeping Pending does not need pickup details.
+  const rejected = await invoke(updateSellerStatus, { id: sellerId }, { status: 'Rejected' });
+  assert.notEqual(rejected.status, 409);
 });

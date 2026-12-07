@@ -17,6 +17,7 @@ import {
 } from "../../../data/masterCatalogData";
 import { generateAutoSku } from "./sellerBulkProductController";
 import { normalizeShippingWeight, SHIPPING_WEIGHT_MESSAGE } from "../../../utils/shippingWeight";
+import { SHIPPING_WEIGHT_REQUIRED_MESSAGE, SAVED_HIDDEN_NOTE, sellerHasPickupDetails } from "../../../services/sellerReadinessService";
 
 /**
  * Ensure seller is approved and has active subscription
@@ -181,7 +182,8 @@ export const quickAddMasterProductToStore = asyncHandler(async (req: Request, re
   if (!masterProductId) {
     return res.status(400).json({ success: false, message: "Master Product ID is required" });
   }
-  // Optional for API compatibility; the seller UI asks for it. Validated when given.
+  // Required for a NEW product (checked below, before anything is created); optional when
+  // only adding stock to a product the seller already lists. Validated when given.
   const shippingWeightKg = req.body.shippingWeightKg === undefined ? null : normalizeShippingWeight(req.body.shippingWeightKg);
   if (shippingWeightKg === "INVALID") {
     return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_MESSAGE });
@@ -203,6 +205,15 @@ export const quickAddMasterProductToStore = asyncHandler(async (req: Request, re
       success: false,
       message: "Selling price cannot exceed Maximum Retail Price (MRP).",
     });
+  }
+
+  // A new product needs a shipping weight. Checked before any category/brand is created.
+  const alreadyListed = await Product.findOne({
+    seller: sellerId,
+    productName: { $regex: new RegExp(`^${escapeRegExp(master.name.trim())}$`, "i") },
+  });
+  if (!alreadyListed && shippingWeightKg === null) {
+    return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_REQUIRED_MESSAGE });
   }
 
   // 1. Resolve or create HeaderCategory
@@ -323,7 +334,8 @@ export const quickAddMasterProductToStore = asyncHandler(async (req: Request, re
     });
   }
 
-  // 7. Create brand new Product
+  // 7. Create brand new Product (hidden while the store has no pickup details)
+  const savedHidden = !(await sellerHasPickupDetails(sellerId));
   const variationId = new mongoose.Types.ObjectId();
   const newProduct = new Product({
     productName: master.name,
@@ -359,7 +371,7 @@ export const quickAddMasterProductToStore = asyncHandler(async (req: Request, re
     tax: taxDoc ? taxDoc._id : null,
     smallDescription: master.description,
     description: master.description,
-    publish: true,
+    publish: !savedHidden,
     popular: false,
     dealOfDay: false,
     status: "Active",
@@ -382,7 +394,10 @@ export const quickAddMasterProductToStore = asyncHandler(async (req: Request, re
 
   return res.status(201).json({
     success: true,
-    message: `"${master.name}" added to your store catalog successfully!`,
+    message: savedHidden
+      ? `"${master.name}" added to your store catalog. ${SAVED_HIDDEN_NOTE}`
+      : `"${master.name}" added to your store catalog successfully!`,
     data: newProduct,
+    ...(savedHidden ? { savedHidden: true } : {}),
   });
 });

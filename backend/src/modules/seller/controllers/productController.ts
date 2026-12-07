@@ -8,6 +8,7 @@ import Category from "../../../models/Category";
 import SubCategory from "../../../models/SubCategory";
 import Tax from "../../../models/Tax";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { SHIPPING_WEIGHT_REQUIRED_MESSAGE, PICKUP_DETAILS_TO_PUBLISH_MESSAGE, SAVED_HIDDEN_NOTE, wantsPublish, sellerHasPickupDetails } from "../../../services/sellerReadinessService";
 
 function toSlug(str: string): string {
   return (
@@ -207,6 +208,10 @@ export const createProduct = asyncHandler(
       if (weight === "INVALID") return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_MESSAGE });
       if (weight === null) delete safeData.shippingWeightKg; else safeData.shippingWeightKg = weight;
     }
+    // Every new product needs a shipping weight (delivery partners book by weight).
+    if (safeData.shippingWeightKg === undefined) {
+      return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_REQUIRED_MESSAGE });
+    }
 
     if (safeData.isHomemade !== undefined) {
       safeData.isHomemade = safeData.isHomemade === true || safeData.isHomemade === "true" || safeData.isHomemade === "Yes";
@@ -331,6 +336,9 @@ export const createProduct = asyncHandler(
 
     // 6. Set product status - All products are published automatically without approval
     newProductData.publish = productData.publish === undefined ? true : productData.publish === true || productData.publish === "true";
+    // A store without pickup details cannot publish: the product is kept, but hidden.
+    const savedHidden = newProductData.publish && !(await sellerHasPickupDetails(sellerId));
+    if (savedHidden) newProductData.publish = false;
     newProductData.status = "Active";
     newProductData.requiresApproval = false;
 
@@ -358,8 +366,9 @@ export const createProduct = asyncHandler(
 
     return res.status(201).json({
       success: true,
-      message: "Product created successfully",
+      message: savedHidden ? `Product created. ${SAVED_HIDDEN_NOTE}` : "Product created successfully",
       data: product,
+      ...(savedHidden ? { savedHidden: true } : {}),
     });
   }
 );
@@ -524,7 +533,8 @@ export const updateProduct = asyncHandler(
     if (req.body.shippingWeightKg !== undefined) {
       const weight = normalizeShippingWeight(req.body.shippingWeightKg);
       if (weight === "INVALID") return res.status(400).json({ success: false, message: SHIPPING_WEIGHT_MESSAGE });
-      updateData.shippingWeightKg = weight; // null clears it
+      // A blank weight leaves the saved one unchanged (it can no longer be removed).
+      if (weight === null) delete updateData.shippingWeightKg; else updateData.shippingWeightKg = weight;
     }
 
     // Remove sellerId from update data if present (cannot change owner)
@@ -685,6 +695,12 @@ export const updateProduct = asyncHandler(
     if (req.body.expectedVersion !== undefined && Number(req.body.expectedVersion) !== product.__v) {
       return res.status(409).json({ success: false, message: "Product stock or details changed. Refresh before saving." });
     }
+    // A hidden product of a store without pickup details stays hidden; the edit itself is saved.
+    let keptHidden = false;
+    if ("publish" in updateData && wantsPublish(updateData.publish) && !product.publish && !(await sellerHasPickupDetails(sellerId))) {
+      updateData.publish = false;
+      keptHidden = true;
+    }
     // Apply updates
     Object.assign(product, updateData);
 
@@ -705,8 +721,9 @@ export const updateProduct = asyncHandler(
 
     return res.status(200).json({
       success: true,
-      message: "Product updated successfully",
+      message: keptHidden ? `Product updated. ${SAVED_HIDDEN_NOTE}` : "Product updated successfully",
       data: populatedProduct,
+      ...(keptHidden ? { savedHidden: true } : {}),
     });
   }
 );
@@ -849,6 +866,14 @@ export const updateProductStatus = asyncHandler(
         success: false,
         message: "Invalid Product ID format",
       });
+    }
+
+    // Publishing needs the store's pickup details; already-live products are unaffected.
+    if (wantsPublish(publish) && !(await sellerHasPickupDetails(sellerId))) {
+      const current = await Product.findOne({ _id: id, seller: sellerId }).select("publish").lean();
+      if (current && !(current as any).publish) {
+        return res.status(409).json({ success: false, message: PICKUP_DETAILS_TO_PUBLISH_MESSAGE });
+      }
     }
 
     const updateData: any = {};

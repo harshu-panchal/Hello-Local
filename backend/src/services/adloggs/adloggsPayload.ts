@@ -211,14 +211,21 @@ export function buildAdloggsCreatePayload(input: PayloadInput): PayloadResult {
  * The same rules the booking payload enforces, checked at checkout so an
  * ineligible cart is never committed to Adloggs. Pure; returns store names.
  */
+/** Which pickup details a store is missing ([] = complete). Same rule as checkout and booking. */
+export function missingPickupDetails(seller: { pickupPincode?: string | null; pickupState?: string | null; adloggsOrderCategory?: string | null } | null | undefined): string[] {
+  const missing: string[] = [];
+  if (!seller?.pickupPincode || !PINCODE.test(seller.pickupPincode)) missing.push("pickup pincode");
+  if (!seller?.pickupState?.trim()) missing.push("pickup state");
+  if (!normalizeAdloggsCategory(seller?.adloggsOrderCategory)) missing.push("what the store sells (goods category)");
+  return missing;
+}
+
 export function adloggsIneligibleStores(
   sellers: Array<{ _id: unknown; storeName?: string; pickupPincode?: string; pickupState?: string; adloggsOrderCategory?: string }>,
   products: Array<{ seller: unknown; shippingWeightKg?: number | null }>,
 ): string[] {
   const missingWeight = new Set(products.filter(p => typeof p.shippingWeightKg !== "number" || !(p.shippingWeightKg > 0)).map(p => String(p.seller)));
-  return sellers.filter(s => !s.pickupState?.trim() || !s.pickupPincode || !PINCODE.test(s.pickupPincode)
-    || !normalizeAdloggsCategory(s.adloggsOrderCategory)
-    || missingWeight.has(String(s._id)))
+  return sellers.filter(s => missingPickupDetails(s).length > 0 || missingWeight.has(String(s._id)))
     .map(s => s.storeName || "A store");
 }
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getSellerProfile, updateSellerProfile, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
+import { useLocation } from 'react-router-dom';
 import { getCategories, Category } from '../../../services/api/categoryService';
 import GoogleMapsAutocomplete from '../../../components/GoogleMapsAutocomplete';
 import LocationPickerMap from '../../../components/LocationPickerMap';
@@ -16,7 +17,13 @@ import SellerPickupDetailsCard from '../components/SellerPickupDetailsCard';
 export default function SellerAccountSettings() {
   const { user, updateUser, logout } = useAuth();
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState('profile');
+  // "?tab=location" (from the pickup-details banner) opens Map & Delivery Radius directly.
+  const [activeTab, setActiveTab] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'location' ? 'location' : 'profile');
+  const routeLocation = useLocation();
+  useEffect(() => {
+    if (new URLSearchParams(routeLocation.search).get('tab') === 'location') setActiveTab('location');
+  }, [routeLocation.search]);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

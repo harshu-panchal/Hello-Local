@@ -60,6 +60,8 @@ test("HOMEMADE DYNAMIC END-TO-END SUITE", async (t) => {
         isHomemade: "Yes",
         homemadeCategory: "food",
         homemadeSubcategory: "pickles-chutneys",
+        // A shipping weight is required for every new product (all create paths).
+        shippingWeightKg: 0.3,
         publish: true,
         variations: [{ title: "250g", price: 250, discPrice: 220, stock: 50 }],
       },

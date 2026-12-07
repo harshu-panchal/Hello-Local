@@ -41,7 +41,7 @@ export default function MasterCatalogueModal({
   // Local price & stock modifications per item
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
   const [customStocks, setCustomStocks] = useState<Record<string, number>>({});
-  // Shipping weight per unit (kg), as typed; empty = not provided.
+  // Shipping weight per unit (kg), as typed. Required to add a product.
   const [customWeights, setCustomWeights] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -115,7 +115,11 @@ export default function MasterCatalogueModal({
 
     const weightText = (customWeights[product.id] ?? "").trim();
     const weight = Number(weightText);
-    if (weightText && (!Number.isFinite(weight) || weight < 0.001 || weight > 1000)) {
+    if (!weightText) {
+      showToast("Please enter the shipping weight per unit (kg) for this product.", "error");
+      return;
+    }
+    if (!Number.isFinite(weight) || weight < 0.001 || weight > 1000) {
       showToast("Shipping weight must be between 0.001 and 1000 kg.", "error");
       return;
     }
@@ -127,12 +131,13 @@ export default function MasterCatalogueModal({
         customPrice: finalPrice,
         customStock: finalStock,
         customMrp: product.mrp,
-        ...(weightText ? { shippingWeightKg: weight } : {}),
+        shippingWeightKg: weight,
       });
 
       if (res.success) {
         setAddedIds((prev) => new Set(prev).add(product.id));
-        showToast(`✓ "${product.name}" added to your store!`, "success");
+        if ((res as any).savedHidden) showToast(res.message || `"${product.name}" added as hidden: add your store's pickup details to publish it.`, "info");
+        else showToast(`✓ "${product.name}" added to your store!`, "success");
         onSuccess();
       }
     } catch (err: any) {
@@ -330,7 +335,7 @@ export default function MasterCatalogueModal({
 
                         <div className="col-span-2">
                           <label className="text-[10px] font-bold text-slate-500 block mb-0.5">
-                            Shipping weight per unit (kg)
+                            Shipping weight per unit (kg) <span className="text-red-500">*</span>
                           </label>
                           <input
                             type="number"
@@ -338,7 +343,7 @@ export default function MasterCatalogueModal({
                             max="1000"
                             step="0.001"
                             inputMode="decimal"
-                            placeholder="e.g. 0.5 (needed for partner delivery)"
+                            placeholder="e.g. 0.5 (required for delivery)"
                             value={customWeights[item.id] ?? ""}
                             onChange={(e) =>
                               setCustomWeights((prev) => ({ ...prev, [item.id]: e.target.value }))

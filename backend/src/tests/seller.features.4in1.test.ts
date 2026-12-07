@@ -173,6 +173,7 @@ test('Feature 3: Master Catalogue 1-Click quick add to seller store creates vali
       masterProductId: 'groc-001',
       customPrice: 250,
       customStock: 80,
+      shippingWeightKg: 1, // required for a new product
     },
   };
 
@@ -196,6 +197,7 @@ test('Feature 3: Master Catalogue 1-Click quick add to seller store creates vali
   assert.equal(savedProductData.discPrice, 250);
   assert.equal(savedProductData.stock, 80);
   assert.equal(savedProductData.status, 'Active');
+  assert.equal(savedProductData.shippingWeightKg, 1);
 
   // Verify Inventory strictly matches InventorySchema: currentStock and availableStock (NOT quantity)
   assert.ok(savedInventoryData);
@@ -344,6 +346,7 @@ test('Feature 4: Dynamic resolution of "Other" category, subcategory and GST rat
       customSubcategory: 'Clay Kitchenware (Earthenware)',
       tax: '__other__',
       customTaxRate: '12',
+      shippingWeightKg: 2.5, // required for every new product
       publish: true,
       variations: [
         {

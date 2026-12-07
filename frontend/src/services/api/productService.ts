@@ -243,6 +243,8 @@ export interface BulkUploadResult {
   errors: BulkUploadErrorItem[];
   /** Imported products that still have no shipping weight (informational). */
   missingShippingWeightCount?: number;
+  /** New products saved hidden because the store has no pickup details yet. */
+  hiddenCount?: number;
 }
 
 /**

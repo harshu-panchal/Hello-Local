@@ -9,6 +9,7 @@ import { getSellerProfile } from '../../../services/api/auth/sellerAuthService';
 import { getMySubscriptionSeller, SellerSubscriptionStatus } from '../../../services/api/subscriptionService';
 import SellerResubscribeModal from './SellerResubscribeModal';
 import { SELLER_BOTTOM_NAV_ITEMS } from '../config/sellerNavigation';
+import { missingPickupDetails, PICKUP_DETAILS_SAVED_EVENT } from '../../../utils/deliveryCategory';
 import '../styles/sellerTokens.css';
 
 interface SellerLayoutProps {
@@ -54,10 +55,13 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
   // manual re-login. (#admin-approval)
   const { user, updateUser, logout } = useAuth();
   const navigate = useNavigate();
+  // Pickup details the store still needs before customers can order ([] = complete, null = unknown).
+  const [pickupMissing, setPickupMissing] = useState<string[] | null>(null);
   useEffect(() => {
     let active = true;
     getSellerProfile()
       .then((res) => {
+        if (active && res?.success && res.data) setPickupMissing(missingPickupDetails(res.data));
         if (
           active &&
           res?.success &&
@@ -73,6 +77,17 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
     };
     // Run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-check after the seller saves pickup details, so the banner disappears at once.
+  useEffect(() => {
+    const refresh = () => {
+      getSellerProfile()
+        .then((res) => { if (res?.success && res.data) setPickupMissing(missingPickupDetails(res.data)); })
+        .catch(() => {});
+    };
+    window.addEventListener(PICKUP_DETAILS_SAVED_EVENT, refresh);
+    return () => window.removeEventListener(PICKUP_DETAILS_SAVED_EVENT, refresh);
   }, []);
 
   // Show popup whenever a new notification arrives
@@ -209,6 +224,24 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
               className="ml-3 px-3 py-1 bg-white text-rose-700 hover:bg-rose-50 font-bold rounded-lg text-xs shadow-xs transition-colors shrink-0 cursor-pointer"
             >
               Resubscribe Now
+            </button>
+          </div>
+        )}
+        {!!pickupMissing?.length && (
+          <div role="status" className="bg-amber-500 text-white px-4 py-2.5 text-xs md:text-sm font-semibold flex items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span aria-hidden="true">📦</span>
+              <span>
+                <strong>Add your pickup details so customers can order.</strong>{' '}
+                <span className="font-medium">Missing: {pickupMissing.join(', ')}. Until then, new products stay hidden.</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/seller/account-settings?tab=location')}
+              className="px-3 py-1 bg-white text-amber-700 hover:bg-amber-50 font-bold rounded-lg text-xs shadow-xs transition-colors shrink-0 cursor-pointer"
+            >
+              Add pickup details
             </button>
           </div>
         )}

@@ -6,7 +6,7 @@ import { useToast } from "../../../context/ToastContext";
 import { SellerCard } from "./common/SellerCard";
 import { SellerFormField } from "./common/SellerFormField";
 import { SellerButton } from "./common/SellerButton";
-import { DELIVERY_CATEGORY_HINT, DELIVERY_CATEGORY_MAX_LENGTH, DELIVERY_CATEGORY_SUGGESTIONS, normalizeDeliveryCategory } from "../../../utils/deliveryCategory";
+import { DELIVERY_CATEGORY_HINT, DELIVERY_CATEGORY_MAX_LENGTH, DELIVERY_CATEGORY_SUGGESTIONS, normalizeDeliveryCategory, PICKUP_DETAILS_SAVED_EVENT } from "../../../utils/deliveryCategory";
 const inputClass = "w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[42px]";
 
 /**
@@ -98,6 +98,7 @@ export default function SellerPickupDetailsCard({ storeLatitude, storeLongitude 
     try {
       const response = await updateSellerPickupProfile({ pickupPincode, pickupState: pickupState.trim(), adloggsOrderCategory: category! });
       showToast(response.message || "Pickup details saved.", "success");
+      window.dispatchEvent(new Event(PICKUP_DETAILS_SAVED_EVENT));
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || "Could not save pickup details.");
     } finally {

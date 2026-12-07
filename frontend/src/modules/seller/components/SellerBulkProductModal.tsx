@@ -320,8 +320,8 @@ export default function SellerBulkProductModal({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Fill the <span className="font-semibold">Shipping Weight (kg)</span> column with the packed weight of one unit.
-                It is needed for partner delivery; products without it can be updated later.
+                The <span className="font-semibold">Shipping Weight (kg)</span> column is required for new products: the packed weight of one unit
+                (e.g. 0.5 for 500 g). Rows without it are not imported.
               </p>
             </div>
 
@@ -518,7 +518,12 @@ export default function SellerBulkProductModal({
                 </p>
                 {!!result.missingShippingWeightCount && (
                   <p className="text-xs font-medium mt-1 text-amber-800">
-                    {result.missingShippingWeightCount} product(s) have no shipping weight yet. Add it from the product edit screen to enable partner delivery.
+                    {result.missingShippingWeightCount} updated product(s) still have no shipping weight. Add it from the product edit screen to enable partner delivery.
+                  </p>
+                )}
+                {!!result.hiddenCount && (
+                  <p className="text-xs font-medium mt-1 text-amber-800">
+                    {result.hiddenCount} new product(s) are saved as hidden: add your store's pickup details (Account Settings → Map &amp; Delivery Radius) to publish them.
                   </p>
                 )}
               </div>

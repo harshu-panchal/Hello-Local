@@ -18,6 +18,7 @@ import { downloadSampleTemplate, bulkUploadProducts } from "../modules/seller/co
 import { quickAddMasterProductToStore, exportMasterCatalogueCsv } from "../modules/seller/controllers/sellerMasterCatalogController";
 import * as adminProducts from "../modules/admin/controllers/adminProductController";
 import { parseCsv } from "../utils/csvParser";
+import { SHIPPING_WEIGHT_REQUIRED_MESSAGE } from "../services/sellerReadinessService";
 
 /**
  * Shipping weight on every product entry path: seller form (required for new
@@ -88,7 +89,7 @@ function bulkWorld() {
   return { seller, created };
 }
 
-test("bulk upload: weight column is read and validated per row; old CSVs without it keep working", async () => {
+test("bulk upload: weight column is read and validated per row; new products without a weight are refused", async () => {
   try {
     const { seller, created } = bulkWorld();
     const csv = [
@@ -99,17 +100,18 @@ test("bulk upload: weight column is read and validated per row; old CSVs without
     ].join("\n");
     const res = await invoke(bulkUploadProducts, { user: { userId: String(seller._id) }, body: { csv } });
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(created.map(p => [p.productName, p.shippingWeightKg]), [["Atta", 5.2], ["Dal", undefined]]);
-    assert.deepEqual(res.data.data.errors.map((e: any) => [e.productName, e.error]), [["Rice", SHIPPING_WEIGHT_MESSAGE]]);
-    assert.equal(res.data.data.missingShippingWeightCount, 1);
-    assert.match(res.data.message, /1 product\(s\) have no shipping weight yet/);
-    // The variation column named "Weight" is NOT taken as shipping weight.
+    assert.deepEqual(created.map(p => [p.productName, p.shippingWeightKg]), [["Atta", 5.2]]);
+    assert.deepEqual(res.data.data.errors.map((e: any) => [e.productName, e.error.startsWith(SHIPPING_WEIGHT_REQUIRED_MESSAGE) ? "REQUIRED" : e.error]),
+      [["Rice", SHIPPING_WEIGHT_MESSAGE], ["Dal", "REQUIRED"]]);
+    assert.equal(res.data.data.missingShippingWeightCount, 0, "no new product is ever saved without a weight");
+    // The variation column named "Weight" is NOT taken as shipping weight: an old CSV without the
+    // shipping weight column is refused with a clear message instead of creating weightless products.
     created.length = 0;
     const legacy = ["Product Name,Category,MRP,Selling Price,Stock,Weight", "Sugar,Grocery,60,55,5,1 kg"].join("\n");
     const legacyRes = await invoke(bulkUploadProducts, { user: { userId: String(seller._id) }, body: { csv: legacy } });
-    assert.equal(legacyRes.data.data.successCount, 1);
-    assert.equal(created[0].shippingWeightKg, undefined);
-    assert.equal(created[0].variations[0].value, "1 kg");
+    assert.equal(legacyRes.data.data.successCount, 0);
+    assert.equal(created.length, 0);
+    assert.equal(legacyRes.data.data.errors[0].error, `${SHIPPING_WEIGHT_REQUIRED_MESSAGE} Add a "Shipping Weight (kg)" column.`);
   } finally { restoreAll(); }
 });
 
@@ -129,7 +131,7 @@ function masterWorld(existing: any = null) {
   return { seller, saved };
 }
 
-test("master catalogue: weight is validated, stored on new products, and only fills a MISSING weight on existing ones", async () => {
+test("master catalogue: weight is required and validated for new products, and only fills a MISSING weight on existing ones", async () => {
   try {
     const { seller, saved } = masterWorld();
     const req = (body: any) => ({ user: { userId: String(seller._id) }, body: { masterProductId: "groc-001", ...body } });
@@ -140,8 +142,8 @@ test("master catalogue: weight is validated, stored on new products, and only fi
     assert.equal(ok.statusCode, 201);
     assert.equal(saved[0].shippingWeightKg, 5);
     const none = await invoke(quickAddMasterProductToStore, req({}));
-    assert.equal(none.statusCode, 201, "still optional for API compatibility");
-    assert.equal(saved[1].shippingWeightKg, undefined);
+    assert.deepEqual([none.statusCode, none.data.message], [400, SHIPPING_WEIGHT_REQUIRED_MESSAGE], "required for a new product");
+    assert.equal(saved.length, 1, "nothing saved without a weight");
   } finally { restoreAll(); }
 
   for (const [current, expected] of [[undefined, 2.5], [1.1, 1.1]] as const) {
@@ -155,7 +157,7 @@ test("master catalogue: weight is validated, stored on new products, and only fi
   }
 });
 
-test("admin product create / update / bulk import validate the weight the same way", async () => {
+test("admin product create / update / bulk import require and validate the weight the same way", async () => {
   try {
     const sellerId = new mongoose.Types.ObjectId();
     let sellerLookups = 0;
@@ -170,34 +172,40 @@ test("admin product create / update / bulk import validate the weight the same w
     const ok = await invoke(adminProducts.createProduct, { body: { ...base, shippingWeightKg: "0.75" }, user: {} });
     assert.equal(ok.statusCode, 201);
     assert.equal(created.at(-1).shippingWeightKg, 0.75);
-    const blank = await invoke(adminProducts.createProduct, { body: { ...base, shippingWeightKg: "" }, user: {} });
-    assert.equal(blank.statusCode, 201);
-    assert.equal("shippingWeightKg" in created.at(-1), false, "blank is simply not stored");
+    const createdBefore = created.length;
+    for (const missing of [{ shippingWeightKg: "" }, {}]) {
+      const blank = await invoke(adminProducts.createProduct, { body: { ...base, ...missing }, user: {} });
+      assert.deepEqual([blank.statusCode, blank.data.message], [400, SHIPPING_WEIGHT_REQUIRED_MESSAGE]);
+    }
+    assert.equal(created.length, createdBefore, "nothing created without a weight");
 
     let productReads = 0;
     patch(Product, "findById", async () => { productReads++; return null; });
     const badUpdate = await invoke(adminProducts.updateProduct, { params: { id: String(new mongoose.Types.ObjectId()) }, body: { shippingWeightKg: 5000 } });
     assert.deepEqual([badUpdate.statusCode, productReads], [400, 0]);
 
-    const bulk = await invoke(adminProducts.bulkImportProducts, { body: { products: [{ ...base, shippingWeightKg: 0 }, { ...base, shippingWeightKg: 3 }] } });
+    const bulk = await invoke(adminProducts.bulkImportProducts, { body: { products: [{ ...base, shippingWeightKg: 0 }, { ...base, shippingWeightKg: 3 }, { ...base }] } });
     assert.equal(bulk.statusCode, 200);
     const results = bulk.data.data ?? bulk.data;
-    assert.equal(results.failed, 1);
+    assert.equal(results.failed, 2);
     assert.equal(results.errors[0].error, SHIPPING_WEIGHT_MESSAGE);
+    assert.equal(results.errors[1].error, SHIPPING_WEIGHT_REQUIRED_MESSAGE);
     assert.equal(created.at(-1).shippingWeightKg, 3);
   } finally { restoreAll(); }
 });
 
-test("UI: weight is required for NEW seller products, optional-but-validated elsewhere, and sent by every screen", () => {
+test("UI: weight is required for NEW products on every screen, validated on edit, and sent by every screen", () => {
   const sellerForm = fe("modules/seller/pages/SellerAddProduct.tsx");
   assert.match(sellerForm, /if \(!id && !weightText\)/, "required when creating");
   assert.match(sellerForm, /label="Shipping weight per unit \(kg\)" required=\{!id\}/);
   assert.match(sellerForm, /weight < 0\.001 \|\| weight > 1000/, "validated on edit too");
   const adminForm = fe("modules/admin/pages/AdminAddProduct.tsx");
   assert.match(adminForm, /name="shippingWeightKg"/);
+  assert.match(adminForm, /if \(!id && !weightText\)/, "admin form requires it when creating");
   assert.match(adminForm, /shippingWeightKg: formData\.shippingWeightKg\.trim\(\) === "" \? null : Number\(formData\.shippingWeightKg\)/);
   const master = fe("modules/seller/components/MasterCatalogueModal.tsx");
-  assert.match(master, /\.\.\.\(weightText \? \{ shippingWeightKg: weight \} : \{\}\)/);
+  assert.match(master, /if \(!weightText\) \{/, "master catalogue requires it");
+  assert.match(master, /shippingWeightKg: weight,/);
   const bulk = fe("modules/seller/components/SellerBulkProductModal.tsx");
   assert.match(bulk, /missingShippingWeightCount/);
 });
