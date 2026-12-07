@@ -14,6 +14,9 @@ import { PickupDetailsDialog, ShippingWeightDialog } from "./FixDataDialogs";
 
 /** Automatic connectivity/wallet re-check interval (the check only reads the wallet; it books nothing). */
 const AUTO_CHECK_MS = 10 * 60 * 1000;
+/** Below this the wallet cannot pay for even one typical delivery (about ₹65–₹85 when checked live). */
+const LOW_WALLET_RUPEES = 100;
+const ADLOGGS_DASHBOARD_URL = "https://platform.adloggs.com";
 
 type Health = { tone: "green" | "red" | "neutral"; title: string; detail: string };
 
@@ -30,6 +33,10 @@ function healthOf(status: AdloggsAdminStatus | null, checking: boolean): Health 
       title: "Adloggs can't be reached right now",
       detail: `New orders wait and retry automatically. ${status.connectivity.lastError ?? ""}`.trim(),
     };
+  }
+  const balance = status.wallet?.state === "VERIFIED" && status.wallet.balance !== undefined ? Number(status.wallet.balance) : null;
+  if (balance !== null && Number.isFinite(balance) && balance <= 0) {
+    return { tone: "red", title: "Adloggs wallet is empty: new bookings will fail", detail: "Top up the wallet in your Adloggs dashboard. Waiting orders then book automatically." };
   }
   return { tone: "green", title: "Deliveries are working normally", detail: "" };
 }
@@ -48,6 +55,7 @@ export default function DeliveryPartnerOverview() {
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [dialog, setDialog] = useState<"pickup" | "weight" | null>(null);
+  const [recheckingWallet, setRecheckingWallet] = useState(false);
   const autoChecked = useRef(false);
 
   const load = useCallback(async () => {
@@ -91,6 +99,20 @@ export default function DeliveryPartnerOverview() {
     void load().then(current => autoCheck(current));
   }, [load, autoCheck]);
 
+  /** Read the wallet again now (e.g. right after a top-up). Reads only; books nothing. */
+  const recheckWallet = async () => {
+    if (recheckingWallet) return;
+    setRecheckingWallet(true);
+    try {
+      await testAdloggsConnectivity();
+      setStatus((await getAdloggsStatus()).data);
+    } catch {
+      // The line keeps the last known balance.
+    } finally {
+      setRecheckingWallet(false);
+    }
+  };
+
   const health = healthOf(status, checking);
   const counts = overview?.shipments;
   const blockers = status ? splitBlockers(status.capabilities.blockers) : { action: [], info: [] };
@@ -104,6 +126,27 @@ export default function DeliveryPartnerOverview() {
     <button type="button" onClick={() => setDialog(which)}
       className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap">Fix</button>
   );
+  // Adloggs charges every booking (COD too) to this wallet: empty = every booking is refused.
+  const walletBalance = wallet?.state === "VERIFIED" && wallet.balance !== undefined ? Number(wallet.balance) : null;
+  if (walletBalance !== null && Number.isFinite(walletBalance) && walletBalance < LOW_WALLET_RUPEES) {
+    todos.push({
+      key: "wallet",
+      tone: "red",
+      text: walletBalance <= 0
+        ? `Adloggs wallet is ₹0, bookings will fail. Top up now (checked ${since(wallet?.retrievedAt)} ago).`
+        : `Adloggs wallet is low (${rupees(walletBalance)}), bookings will fail once it runs out. Top up now (checked ${since(wallet?.retrievedAt)} ago).`,
+      action: (
+        <span className="flex gap-2">
+          <a href={ADLOGGS_DASHBOARD_URL} target="_blank" rel="noopener noreferrer"
+            className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap">Open Adloggs ↗</a>
+          <button type="button" onClick={() => void recheckWallet()} disabled={recheckingWallet}
+            className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 whitespace-nowrap">
+            {recheckingWallet ? "Checking…" : "Re-check"}
+          </button>
+        </span>
+      ),
+    });
+  }
   if (counts?.needsAction) {
     todos.push({ key: "action", tone: "red", text: `${counts.needsAction} shipment${counts.needsAction === 1 ? " needs" : "s need"} a decision from you`,
       action: linkButton(`${DP_PATHS.shipments}?tab=needs_action`, "Review") });

@@ -34,6 +34,13 @@ const MINUTE = 60_000;
 /** "No rider right now" flips back fast: retry every few minutes for about two hours. */
 export const TEMPORARY_UNAVAILABLE_RETRY_MS = 4 * MINUTE;
 export const TEMPORARY_UNAVAILABLE_MAX_ATTEMPTS = 30;
+/** "Insufficient balance": retry every 5 minutes for about 3 hours, waiting for a wallet top-up. */
+export const LOW_BALANCE_RETRY_MS = 5 * MINUTE;
+export const LOW_BALANCE_MAX_ATTEMPTS = 36;
+/** Adloggs' wallet refusal, live 7 Dec 2026: "Insufficient balance" (BUSINESS_REJECTION). */
+export function isInsufficientBalance(text: string | null | undefined): boolean {
+  return /insufficient\s+(wallet\s+)?(balance|funds)|low\s+(wallet\s+)?balance|wallet\s+balance\s+(is\s+)?(too\s+)?low/i.test(text || "");
+}
 const money = (value: number | null) => (value === null || !Number.isFinite(value) ? null : Math.round(value * 100) / 100);
 
 /** $set fragment that queues a provider cancellation (never sent here). */
@@ -133,6 +140,13 @@ export async function runAdloggsBookingOnce(options: { client?: AdloggsClient; n
     result = await client.createOrder(payload);
   } catch (error) {
     if (error instanceof AdloggsError && error.definitive) {
+      // Empty/low Adloggs wallet: refused before any order was created, so retrying is safe.
+      // Keep trying for a few hours so a top-up books waiting orders without pressing Retry.
+      const providerText = error.providerMessage || error.message;
+      if (isInsufficientBalance(providerText)) {
+        return fail(`Adloggs wallet balance is too low ("${providerText}"). Top up the Adloggs wallet; we retry automatically every few minutes.`,
+          true, LOW_BALANCE_RETRY_MS, "REJECTED", LOW_BALANCE_MAX_ATTEMPTS);
+      }
       const retryable = error.kind === "RIDER_UNAVAILABLE" || error.kind === "AUTH";
       return fail(`Adloggs rejected the booking (${error.kind}): ${error.providerMessage || error.message}`, retryable,
         error.kind === "RIDER_UNAVAILABLE" ? 5 * MINUTE : 30 * MINUTE, "REJECTED");
