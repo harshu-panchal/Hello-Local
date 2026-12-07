@@ -47,6 +47,9 @@ export interface RegisterData {
   latitude?: string;
   longitude?: string;
   serviceRadiusKm?: string | number;
+  pickupPincode?: string;
+  pickupState?: string;
+  adloggsOrderCategory?: string;
   planId?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;

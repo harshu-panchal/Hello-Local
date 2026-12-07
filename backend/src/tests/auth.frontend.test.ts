@@ -242,6 +242,8 @@ for (const role of ['Seller', 'Delivery'] as const) {
       '../components/common/SellerButton': { SellerButton: 'SellerButton' },
       '../components/common/SellerFormField': { SellerFormField: 'SellerFormField' },
       '../components/common/SellerCard': { SellerCard: 'SellerCard' },
+      '../../../utils/googleGeocode': { reverseGeocode: async () => null },
+      '../../../utils/deliveryCategory': load('src/utils/deliveryCategory.ts', {}),
       // Seller signup offers paid plans (subscription feature). This test covers the free-trial
       // path, which must never load plans or create a payment order.
       '../../../services/api/subscriptionService': {
@@ -251,6 +253,7 @@ for (const role of ['Seller', 'Delivery'] as const) {
     };
     const fixture = { sellerName: 'Owner', name: 'Courier', mobile: '9876543210', email: 'test@example.test',
       storeName: 'Shop', category: 'Grocery', categories: ['Grocery'], address: 'Street', city: 'Mumbai',
+      pickupPincode: '400001', pickupState: 'Maharashtra', adloggsOrderCategory: 'Grocery',
       serviceRadiusKm: '10', dateOfBirth: '1990-01-01' };
     const render = renderStateful(`src/modules/${role.toLowerCase()}/pages/${role}SignUp.tsx`, dependencies, fixture,
       { window: { scrollTo() {} } });
@@ -279,6 +282,9 @@ for (const role of ['Seller', 'Delivery'] as const) {
     assert.equal(submitted.registrationToken, 'phone-proof');
     tree = render();
     if (role === 'Seller') {
+      assert.equal(submitted.pickupPincode, '400001');
+      assert.equal(submitted.pickupState, 'Maharashtra');
+      assert.equal(submitted.adloggsOrderCategory, 'Grocery');
       assert.equal(login[0], 'seller-token'); assert.equal(login[1].status, 'Pending');
       assert.equal(navigations[0], '/seller');
     } else {

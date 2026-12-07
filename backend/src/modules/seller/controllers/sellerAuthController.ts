@@ -13,6 +13,8 @@ import { createVerifiedSignup } from '../../../services/signupService';
 import SubscriptionPlan from '../../../models/SubscriptionPlan';
 import SubscriptionPayment from '../../../models/SubscriptionPayment';
 import { assertGatewayPayment } from '../../../services/razorpayVerificationService';
+import { pickupFieldsFromForm } from '../../../services/adloggs/adloggsAdminService';
+import { normalizeAdloggsCategory } from '../../../services/adloggs/adloggsPayload';
 
 /**
  * Send OTP to seller mobile number
@@ -342,6 +344,22 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     };
   }
 
+  const pickupInputCategory =
+    req.body.adloggsOrderCategory !== undefined && String(req.body.adloggsOrderCategory).trim() !== ""
+      ? req.body.adloggsOrderCategory
+      : normalizeAdloggsCategory(resolvedCategory) ?? "";
+  const pickup = pickupFieldsFromForm({
+    pickupPincode: req.body.pickupPincode,
+    pickupState: req.body.pickupState,
+    adloggsOrderCategory: pickupInputCategory,
+  });
+  if (!pickup.ok) {
+    return res.status(400).json({
+      success: false,
+      message: pickup.message,
+    });
+  }
+
   // Create GeoJSON location point [longitude, latitude] if provided
   const location =
     longitude && latitude
@@ -375,6 +393,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     balance: 0,
     subscription: subscriptionData,
     categories: resolvedCategories,
+    ...pickup.set,
     ...(req.body.panCard && { panCard: req.body.panCard }),
     ...(req.body.taxName && { taxName: req.body.taxName }),
     ...(req.body.taxNumber && { taxNumber: req.body.taxNumber }),

@@ -229,6 +229,45 @@ test('Seller: registers with VoLoMart-style 7-Day Free Trial without upfront Raz
   assert.equal(seller.subscription.planName, '7-Day Free Trial');
   assert.equal(seller.subscription.durationInDays, 7);
   assert.equal(seller.subscription.amount, 0);
+  assert.equal(seller.adloggsOrderCategory, 'Grocery');
+});
+
+test('Seller: registration validates and stores pickupPincode, pickupState, and custom adloggsOrderCategory', async () => {
+  const mobile = '9876543288';
+  const token = await issueSignupProof(mobile, 'Seller');
+  const badRes = await invoke(sellerController.register, {
+    mobile,
+    registrationToken: token,
+    sellerName: 'Pickup Vendor',
+    email: 'pickupbad@example.test',
+    storeName: 'Pickup Store',
+    category: 'Jewellery',
+    pickupPincode: '123',
+    pickupState: 'Madhya Pradesh',
+    adloggsOrderCategory: 'Jewellery & Accessories',
+    isFreeTrial: true,
+  });
+  assert.equal(badRes.status, 400);
+  assert.equal(created.length, 0);
+
+  const okRes = await invoke(sellerController.register, {
+    mobile,
+    registrationToken: token,
+    sellerName: 'Pickup Vendor',
+    email: 'pickupok@example.test',
+    storeName: 'Pickup Store',
+    category: 'Jewellery',
+    pickupPincode: ' 452001 ',
+    pickupState: ' Madhya Pradesh ',
+    adloggsOrderCategory: '  Jewellery   &  Accessories ',
+    isFreeTrial: true,
+  });
+  assert.equal(okRes.status, 201);
+  const seller = created.find((c: any) => c.mobile === mobile);
+  assert.ok(seller);
+  assert.equal(seller.pickupPincode, '452001');
+  assert.equal(seller.pickupState, 'Madhya Pradesh');
+  assert.equal(seller.adloggsOrderCategory, 'Jewellery & Accessories');
 });
 
 test('signup grants are role/phone bound, expire, and survive a failed account write', async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { register, sendSignupOTP, verifySignupOTP } from '../../../services/api/auth/sellerAuthService';
 import { useOtpResend } from '../../../hooks/useOtpResend';
@@ -18,6 +18,13 @@ import {
 import { SellerButton } from '../components/common/SellerButton';
 import { SellerFormField } from '../components/common/SellerFormField';
 import { SellerCard } from '../components/common/SellerCard';
+import { reverseGeocode } from '../../../utils/googleGeocode';
+import {
+  DELIVERY_CATEGORY_HINT,
+  DELIVERY_CATEGORY_MAX_LENGTH,
+  DELIVERY_CATEGORY_SUGGESTIONS,
+  normalizeDeliveryCategory,
+} from '../../../utils/deliveryCategory';
 
 export default function SellerSignUp() {
   const navigate = useNavigate();
@@ -43,6 +50,9 @@ export default function SellerSignUp() {
     latitude: '',
     longitude: '',
     serviceRadiusKm: '10',
+    pickupPincode: '',
+    pickupState: '',
+    adloggsOrderCategory: '',
     accountName: '',
     bankName: '',
     branch: '',
@@ -124,6 +134,18 @@ export default function SellerSignUp() {
         if (isNaN(radius) || radius < 0.1 || radius > 100) return 'Radius must be between 0.1 and 100 km';
         return '';
       }
+      case 'pickupPincode':
+        if (!v) return 'Pickup pincode is required';
+        if (!/^[1-9][0-9]{5}$/.test(v)) return 'Enter a valid 6-digit Indian pincode';
+        return '';
+      case 'pickupState':
+        if (!v) return 'Pickup state is required';
+        if (v.length > 100) return 'State must be at most 100 characters';
+        return '';
+      case 'adloggsOrderCategory':
+        if (!v) return 'Please enter what your store sells';
+        if (!normalizeDeliveryCategory(v)) return `Enter 2–${DELIVERY_CATEGORY_MAX_LENGTH} characters of plain text`;
+        return '';
       default:
         return '';
     }
@@ -149,6 +171,8 @@ export default function SellerSignUp() {
 
     if (name === 'mobile') {
       finalValue = normalizeMobile(value);
+    } else if (name === 'pickupPincode') {
+      finalValue = value.replace(/\D/g, '').slice(0, 6);
     } else if (name === 'serviceRadiusKm') {
       const cleanedValue = value.replace(/[^0-9.]/g, '');
       const parts = cleanedValue.split('.');
@@ -160,19 +184,68 @@ export default function SellerSignUp() {
     setFieldErrors((prev) => ({ ...prev, [name]: err }));
   };
 
+  const geocodeSeqRef = useRef(0);
+
+  const fillPickupFromCoordinates = async (
+    lat: number,
+    lng: number,
+    components?: { city?: string; state?: string; pincode?: string },
+  ) => {
+    const seq = ++geocodeSeqRef.current;
+    const directPincode = components?.pincode && /^[1-9][0-9]{5}$/.test(components.pincode) ? components.pincode : '';
+    const directState = components?.state?.trim() || '';
+    const directCity = components?.city?.trim() || '';
+
+    if (directPincode || directState || directCity) {
+      setFormData((prev) => ({
+        ...prev,
+        ...(directPincode ? { pickupPincode: directPincode } : {}),
+        ...(directState ? { pickupState: directState } : {}),
+        ...(!prev.city.trim() && directCity ? { city: directCity } : {}),
+      }));
+      setFieldErrors((prev) => ({
+        ...prev,
+        ...(directPincode ? { pickupPincode: '' } : {}),
+        ...(directState ? { pickupState: '' } : {}),
+      }));
+    }
+
+    if (!lat || !lng || (directPincode && directState)) return;
+
+    const found = await reverseGeocode(lat, lng);
+    if (!found || seq !== geocodeSeqRef.current) return;
+    const foundPincode = found.pincode && /^[1-9][0-9]{5}$/.test(found.pincode) ? found.pincode : '';
+    const foundState = found.state?.trim() || '';
+    const foundCity = found.city?.trim() || '';
+    setFormData((prev) => ({
+      ...prev,
+      ...(foundPincode ? { pickupPincode: foundPincode } : {}),
+      ...(foundState ? { pickupState: foundState } : {}),
+      ...(!prev.city.trim() && foundCity ? { city: foundCity } : {}),
+    }));
+    setFieldErrors((prev) => ({
+      ...prev,
+      ...(foundPincode ? { pickupPincode: '' } : {}),
+      ...(foundState ? { pickupState: '' } : {}),
+    }));
+  };
+
   const handleCategoryToggle = (categoryName: string) => {
     setFormData((prev) => {
       const current = prev.categories || [];
       const updated = current.includes(categoryName)
         ? current.filter((c) => c !== categoryName)
         : [...current, categoryName];
+      const nextPrimary = updated[0] || '';
+      const shouldSyncGoodsCategory = !prev.adloggsOrderCategory.trim() || prev.adloggsOrderCategory === prev.category;
       return {
         ...prev,
         categories: updated,
-        category: updated[0] || '',
+        category: nextPrimary,
+        adloggsOrderCategory: shouldSyncGoodsCategory ? nextPrimary : prev.adloggsOrderCategory,
       };
     });
-    setFieldErrors((prev) => ({ ...prev, categories: '' }));
+    setFieldErrors((prev) => ({ ...prev, categories: '', adloggsOrderCategory: '' }));
   };
 
   // STEP 1: Send OTP
@@ -274,15 +347,46 @@ export default function SellerSignUp() {
     const radiusMsg = validateField('serviceRadiusKm', formData.serviceRadiusKm);
     if (radiusMsg) newErrors.serviceRadiusKm = radiusMsg;
 
+    const goodsCategory = formData.adloggsOrderCategory.trim() || formData.category || formData.categories?.[0] || '';
+    const step3Fields: Array<[string, string]> = [
+      ['pickupPincode', formData.pickupPincode],
+      ['pickupState', formData.pickupState],
+      ['adloggsOrderCategory', goodsCategory],
+    ];
+    for (const [key, val] of step3Fields) {
+      const msg = validateField(key, val);
+      if (msg) newErrors[key] = msg;
+    }
+
     if (Object.keys(newErrors).length > 0) {
       setFieldErrors(newErrors);
-      showToast('Please specify your store location to continue', 'error');
+      showToast('Please complete your store location and pickup details to continue', 'error');
       return;
+    }
+
+    if (!formData.adloggsOrderCategory.trim() && goodsCategory) {
+      setFormData((prev) => ({ ...prev, adloggsOrderCategory: goodsCategory }));
     }
 
     setFieldErrors({});
     setError('');
     setCurrentStep(4); // Advance to VoLoMart-style Free Trial Activation
+  };
+
+  const buildRegisterPayload = (extra: Record<string, any>) => {
+    const primaryCategory = formData.category || (formData.categories && formData.categories[0]) || '';
+    const goodsCategory = normalizeDeliveryCategory(formData.adloggsOrderCategory) || primaryCategory;
+    return {
+      registrationToken,
+      ...formData,
+      category: primaryCategory,
+      categories: formData.categories || [],
+      serviceRadiusKm: parseFloat(formData.serviceRadiusKm) || 10,
+      pickupPincode: formData.pickupPincode.trim(),
+      pickupState: formData.pickupState.trim(),
+      adloggsOrderCategory: goodsCategory,
+      ...extra,
+    };
   };
 
   // STEP 4: VoLoMart Instant 7-Day Free Trial Launch
@@ -297,15 +401,10 @@ export default function SellerSignUp() {
       setLoading(true);
       setError('');
 
-      const registerPayload = {
-        registrationToken,
-        ...formData,
-        category: formData.category || (formData.categories && formData.categories[0]) || '',
-        categories: formData.categories || [],
-        serviceRadiusKm: parseFloat(formData.serviceRadiusKm) || 10,
+      const registerPayload = buildRegisterPayload({
         isFreeTrial: true,
         planType: 'TRIAL',
-      };
+      });
 
       const regRes = await register(registerPayload);
       if (regRes.success && regRes.data) {
@@ -387,17 +486,12 @@ export default function SellerSignUp() {
   }) => {
     try {
       setLoading(true);
-      const registerPayload = {
-        registrationToken,
-        ...formData,
-        category: formData.category || (formData.categories && formData.categories[0]) || '',
-        categories: formData.categories || [],
-        serviceRadiusKm: parseFloat(formData.serviceRadiusKm) || 10,
+      const registerPayload = buildRegisterPayload({
         planId: paymentDetails.planId,
         razorpayOrderId: paymentDetails.razorpayOrderId,
         razorpayPaymentId: paymentDetails.razorpayPaymentId,
         razorpaySignature: paymentDetails.razorpaySignature,
-      };
+      });
 
       const regRes = await register(registerPayload);
       if (regRes.success && regRes.data) {
@@ -822,18 +916,68 @@ export default function SellerSignUp() {
                 <SellerFormField label="Store Address / Landmark" error={fieldErrors.address} required>
                   <GoogleMapsAutocomplete
                     value={formData.searchLocation || formData.address}
-                    onChange={(address, lat, lng) => {
+                    onChange={(address, lat, lng, _placeName, components) => {
                       setFormData((prev) => ({
                         ...prev,
                         address,
                         searchLocation: address,
-                        latitude: lat.toString(),
-                        longitude: lng.toString(),
+                        latitude: lat ? lat.toString() : prev.latitude,
+                        longitude: lng ? lng.toString() : prev.longitude,
                       }));
+                      setFieldErrors((prev) => ({ ...prev, address: '' }));
+                      if (lat && lng) {
+                        void fillPickupFromCoordinates(lat, lng, components);
+                      }
                     }}
                     placeholder="Search landmark, street, or full shop address..."
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[44px]"
                   />
+                </SellerFormField>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <SellerFormField label="Pickup Pincode" error={fieldErrors.pickupPincode} required>
+                    <input
+                      type="text"
+                      name="pickupPincode"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={formData.pickupPincode}
+                      onChange={handleInputChange}
+                      placeholder="e.g. 452001"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[44px]"
+                    />
+                  </SellerFormField>
+
+                  <SellerFormField label="Pickup State" error={fieldErrors.pickupState} required>
+                    <input
+                      type="text"
+                      name="pickupState"
+                      maxLength={100}
+                      value={formData.pickupState}
+                      onChange={handleInputChange}
+                      placeholder="e.g. Madhya Pradesh"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[44px]"
+                    />
+                  </SellerFormField>
+                </div>
+
+                <SellerFormField label="What You Sell (Delivery Goods Category)" error={fieldErrors.adloggsOrderCategory} required>
+                  <input
+                    type="text"
+                    name="adloggsOrderCategory"
+                    list="sellerSignupDeliveryCategories"
+                    maxLength={DELIVERY_CATEGORY_MAX_LENGTH}
+                    value={formData.adloggsOrderCategory}
+                    onChange={handleInputChange}
+                    placeholder="e.g. Grocery, Jewellery & Accessories"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-purple-600 min-h-[44px]"
+                  />
+                  <datalist id="sellerSignupDeliveryCategories">
+                    {DELIVERY_CATEGORY_SUGGESTIONS.map((item) => (
+                      <option key={item} value={item} />
+                    ))}
+                  </datalist>
+                  <p className="mt-1 text-[11px] text-slate-500">{DELIVERY_CATEGORY_HINT}</p>
                 </SellerFormField>
 
                 <div>
@@ -871,6 +1015,7 @@ export default function SellerSignUp() {
                           latitude: lat.toString(),
                           longitude: lng.toString(),
                         }));
+                        void fillPickupFromCoordinates(lat, lng);
                       }}
                       height="100%"
                     />
