@@ -7,7 +7,6 @@ import { useToast } from '../../../context/ToastContext';
 import {
   LocationPinIcon,
   SearchIcon,
-  BellIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   StarFilledIcon,
@@ -152,8 +151,8 @@ export default function HomemadeHub() {
 
   return (
     <div className="min-h-screen bg-[#FAFAF9] pb-28">
-      {/* 1. TOP BAR: Deliver to | HelloLocal logo | Notification | Cart */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-2xs user-safe-top">
+      {/* 1. MOBILE TOP BAR: Deliver to | Cart (Desktop uses AppLayout navbar) */}
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 shadow-2xs user-safe-top">
         <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center justify-between gap-2.5">
             {/* Location Pill */}
@@ -184,17 +183,8 @@ export default function HomemadeHub() {
               </div>
             </div>
 
-            {/* Right Action Icons: Notification & Cart */}
+            {/* Right Action Icon: Cart */}
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => navigate('/account')}
-                className="w-9 h-9 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-center text-slate-700 shadow-2xs active:scale-95 transition-all"
-                aria-label="Notifications"
-              >
-                <BellIcon size={17} />
-              </button>
-
               <button
                 type="button"
                 onClick={() => navigate('/cart')}
