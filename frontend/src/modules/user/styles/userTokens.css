@@ -106,12 +106,26 @@
 }
 
 .user-page-scroll-buffer {
-  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  padding-bottom: calc(148px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 768px) {
   .user-page-scroll-buffer {
     padding-bottom: 40px;
+  }
+}
+
+.hl-cart-pill-offset {
+  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .hl-cart-pill-offset {
+    bottom: 24px;
+  }
+
+  .hl-cart-pill-offset--product {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 }
 

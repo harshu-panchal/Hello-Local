@@ -43,7 +43,7 @@ interface AddToCartAnimationProps {
  * listens for cart changes to trigger appropriate animations.
  */
 export default function AddToCartAnimation({
-  bottomOffset = 88,
+  bottomOffset,
   pillClassName = '',
   hideOnPages = true,
   linkTo = '/cart',
@@ -62,6 +62,7 @@ export default function AddToCartAnimation({
   const isOrderPage = location.pathname.startsWith('/orders/');
   const isAccountPage = location.pathname === '/account';
   const isCartPage = location.pathname === '/cart';
+  const isProductDetailPage = location.pathname.startsWith('/product/');
   const shouldHidePill = hideOnPages && (isCheckoutPage || isOrderPage || isAccountPage || isCartPage);
 
   // Detect removed products and trigger bounce-out animation
@@ -325,8 +326,12 @@ export default function AddToCartAnimation({
               damping: 30,
               mass: 0.8,
             }}
-            className="fixed left-0 right-0 z-40 flex justify-center px-4"
-            style={{ bottom: `${bottomOffset}px` }}
+            className={`fixed left-0 right-0 z-[51] flex justify-center px-4 pointer-events-none ${
+              bottomOffset === undefined
+                ? `hl-cart-pill-offset${isProductDetailPage ? ' hl-cart-pill-offset--product' : ''}`
+                : ''
+            }`}
+            style={bottomOffset !== undefined ? { bottom: `${bottomOffset}px` } : undefined}
           >
             <Link
               ref={linkRef}
