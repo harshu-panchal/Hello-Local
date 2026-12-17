@@ -36,6 +36,66 @@ import { cancelOrder, quoteOrder } from "../../services/api/customerOrderService
 import { UserImage, UserEmptyState } from "./components/common";
 import { ArrowLeftIcon, LocationPinIcon, ClockIcon, TagIcon, CreditCardIcon, ChevronRightIcon, PlusIcon, MinusIcon } from "./components/common/UserIcons";
 
+const MAX_AUTO_SELECT_ADDRESS_KM = 25;
+
+function distanceKmBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function mapSavedAddress(addr: any): OrderAddress {
+  return {
+    name: addr.fullName,
+    phone: addr.phone,
+    flat: "",
+    street: addr.address,
+    city: addr.city,
+    state: addr.state,
+    pincode: addr.pincode,
+    landmark: addr.landmark || "",
+    latitude: addr.latitude,
+    longitude: addr.longitude,
+    id: addr._id,
+    _id: addr._id,
+  };
+}
+
+function pickAddressForBrowseLocation(
+  addresses: any[],
+  browseLocation?: { latitude?: number | null; longitude?: number | null } | null,
+): OrderAddress | null {
+  if (!Array.isArray(addresses) || addresses.length === 0) return null;
+  const defaultAddr = addresses.find((a: any) => a.isDefault) || addresses[0];
+  const browseLat = Number(browseLocation?.latitude);
+  const browseLng = Number(browseLocation?.longitude);
+  if (!Number.isFinite(browseLat) || !Number.isFinite(browseLng)) {
+    return mapSavedAddress(defaultAddr);
+  }
+
+  const nearby = addresses
+    .map((addr) => {
+      const lat = Number(addr.latitude);
+      const lng = Number(addr.longitude);
+      const dist =
+        Number.isFinite(lat) && Number.isFinite(lng)
+          ? distanceKmBetween(browseLat, browseLng, lat, lng)
+          : Infinity;
+      return { addr, dist };
+    })
+    .filter((entry) => entry.dist <= MAX_AUTO_SELECT_ADDRESS_KM)
+    .sort((a, b) => a.dist - b.dist);
+
+  if (nearby.length === 0) return null;
+  const nearbyDefault = nearby.find((entry) => entry.addr.isDefault);
+  return mapSavedAddress((nearbyDefault || nearby[0]).addr);
+}
+
 export default function Checkout() {
   const {
     cart,
@@ -60,6 +120,7 @@ export default function Checkout() {
   const [showCustomTipInput, setShowCustomTipInput] = useState(false);
   const [savedAddress, setSavedAddress] = useState<OrderAddress | null>(null);
   const [selectedAddress, setSelectedAddress] = useState<OrderAddress | null>(null);
+  const hadItemsBeforeAddressSync = useRef((cart?.items?.length || 0) > 0);
   const [showCouponSheet, setShowCouponSheet] = useState(false);
   const [selectedCoupon, setSelectedCoupon] = useState<ApiCoupon | null>(null);
   const [showPartyPopper, setShowPartyPopper] = useState(false);
@@ -133,23 +194,10 @@ export default function Checkout() {
           Array.isArray(addressResponse.data) &&
           addressResponse.data.length > 0
         ) {
-          const defaultAddr =
-            addressResponse.data.find((a: any) => a.isDefault) ||
-            addressResponse.data[0];
-          const mappedAddress: OrderAddress = {
-            name: defaultAddr.fullName,
-            phone: defaultAddr.phone,
-            flat: "",
-            street: defaultAddr.address,
-            city: defaultAddr.city,
-            state: defaultAddr.state,
-            pincode: defaultAddr.pincode,
-            landmark: defaultAddr.landmark || "",
-            latitude: defaultAddr.latitude,
-            longitude: defaultAddr.longitude,
-            id: defaultAddr._id,
-            _id: defaultAddr._id,
-          };
+          const mappedAddress = pickAddressForBrowseLocation(
+            addressResponse.data,
+            userLocation,
+          );
           setSavedAddress(mappedAddress);
           setSelectedAddress(mappedAddress);
         }
@@ -166,6 +214,9 @@ export default function Checkout() {
 
   // Fetch similar products dynamically
   useEffect(() => {
+    if ((cart?.items?.length || 0) > 0) {
+      hadItemsBeforeAddressSync.current = true;
+    }
     const fetchSimilar = async () => {
       const items = (cart?.items || []).filter((item) => item && item.product);
       if (items.length === 0) return;
@@ -242,6 +293,46 @@ export default function Checkout() {
   }
 
   if (!showOrderSuccess && (cart?.items?.length || 0) === 0) {
+    if (selectedAddress && hadItemsBeforeAddressSync.current) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4">
+          <div className="max-w-md w-full bg-white rounded-3xl border border-slate-100 p-6 shadow-sm text-center space-y-4">
+            <div className="text-3xl">📍</div>
+            <div className="space-y-1.5">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                Items unavailable at this delivery address
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Your selected address ({selectedAddress.city || "saved location"}) is outside the delivery range of the store in your basket.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => navigate("/checkout/address")}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#FF2E7A] hover:bg-[#E02269] text-white text-xs sm:text-sm font-bold transition-colors"
+              >
+                Change or Add Delivery Address
+              </button>
+              {userLocation?.latitude && userLocation?.longitude && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAddress(null);
+                    setSavedAddress(null);
+                    void refreshCart(userLocation.latitude, userLocation.longitude);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition-colors"
+                >
+                  Use Current Browse Location
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4">
         <UserEmptyState
